@@ -1,0 +1,188 @@
+"""End-to-end FastAPI API integration, RBAC security, queue ordering, evaluation & simulation tests."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import pytest
+from fastapi.testclient import TestClient
+
+# Point tests at an isolated temporary SQLite database before importing backend app
+TEST_DB_PATH = Path("/Users/apple/Desktop/mlrit/mednex/data/test_mednex.db")
+if TEST_DB_PATH.exists():
+    TEST_DB_PATH.unlink()
+os.environ["MEDNEX_DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
+os.environ["MEDNEX_SEED_DEMO_ON_STARTUP"] = "true"
+os.environ["MEDNEX_NURSE_PASSWORD"] = "TestNurse!26#Local"
+os.environ["MEDNEX_DOCTOR_PASSWORD"] = "TestDoctor!26#Local"
+os.environ["MEDNEX_ADMIN_PASSWORD"] = "TestAdmin!26#Local"
+
+from backend.app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+    if TEST_DB_PATH.exists():
+        TEST_DB_PATH.unlink()
+
+
+def _login(client: TestClient, username: str, password: str) -> dict:
+    r = client.post("/api/auth/login", json={"username": username, "password": password})
+    assert r.status_code == 200
+    token = r.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_and_not_evaluated_initial_state(client: TestClient):
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "healthy"
+    assert h.json()["ml_models_loaded"] is True
+
+    ev = client.get("/api/evaluation")
+    assert ev.status_code == 200
+    assert ev.json()["evaluation_status"] == "not_evaluated"
+
+
+def test_rbac_enforcement(client: TestClient):
+    # Unauthenticated mutation must return 401
+    r = client.post("/api/patients", json={"display_name": "Anon", "chief_complaint": "fever"})
+    assert r.status_code == 401
+
+    # Unauthenticated clinical PII and audit endpoints must reject access (401)
+    assert client.get("/api/patients").status_code == 401
+    assert client.get("/api/patients/1").status_code == 401
+    assert client.get("/api/audit-logs").status_code == 401
+    assert client.get("/api/export/patients").status_code == 401
+
+    # Unauthenticated queue query redacts patient names and clinical complaints
+    anon_q = client.get("/api/queue").json()["items"]
+    if anon_q:
+        assert anon_q[0]["patient_code"] == "PROTECTED"
+        assert "Sign in required" in anon_q[0]["chief_complaint"]
+
+    # Nurse can register patient, but cannot modify department configuration or export PHI (403)
+    nurse_hdr = _login(client, "nurse.anita", os.environ["MEDNEX_NURSE_PASSWORD"])
+    r_dept = client.patch("/api/departments/1", json={"active_doctors": 5}, headers=nurse_hdr)
+    assert r_dept.status_code == 403
+    assert client.get("/api/export/patients", headers=nurse_hdr).status_code == 403
+
+
+def test_patient_registration_triage_review_and_queue_ordering(client: TestClient):
+    nurse_hdr = _login(client, "nurse.anita", os.environ["MEDNEX_NURSE_PASSWORD"])
+
+    # Register two routine patients; confirm both at P4 and verify arrival order preserved
+    p1 = client.post(
+        "/api/patients",
+        json={
+            "display_name": "First Arrival Synthetic",
+            "age": 35,
+            "sex": "male",
+            "chief_complaint": "Mild viral fever for 2 days",
+            "systolic_bp": 120,
+            "diastolic_bp": 78,
+            "pulse_rate": 80,
+            "temperature": 37.4,
+            "temperature_unit": "C",
+            "spo2": 98,
+        },
+        headers=nurse_hdr,
+    )
+    assert p1.status_code == 201
+    a1_id = p1.json()["assessment"]["id"]
+    tok1 = p1.json()["queue_entry"]["token_number"]
+
+    p2 = client.post(
+        "/api/patients",
+        json={
+            "display_name": "Second Arrival Synthetic",
+            "age": 36,
+            "sex": "female",
+            "chief_complaint": "Mild sore throat for 3 days",
+            "systolic_bp": 118,
+            "diastolic_bp": 76,
+            "pulse_rate": 78,
+            "temperature": 37.1,
+            "temperature_unit": "C",
+            "spo2": 99,
+        },
+        headers=nurse_hdr,
+    )
+    assert p2.status_code == 201
+    a2_id = p2.json()["assessment"]["id"]
+    tok2 = p2.json()["queue_entry"]["token_number"]
+
+    # Confirm both with equal priority P4
+    r1 = client.post(
+        f"/api/triage/{a1_id}/review",
+        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": "General Medicine"},
+        headers=nurse_hdr,
+    )
+    assert r1.status_code == 200
+
+    r2 = client.post(
+        f"/api/triage/{a2_id}/review",
+        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": "General Medicine"},
+        headers=nurse_hdr,
+    )
+    assert r2.status_code == 200
+
+    # Verify tok1 appears before tok2 in waiting queue
+    q = client.get("/api/queue?status=waiting").json()["items"]
+    tokens = [item["token_number"] for item in q]
+    assert tokens.index(tok1) < tokens.index(tok2)
+
+
+def test_simulation_and_official_evaluation_import(client: TestClient):
+    sim = client.post(
+        "/api/simulation",
+        json={"num_patients": 80, "arrival_rate_per_hour": 30, "doctors_multiplier": 1.0, "seed": 42},
+    )
+    assert sim.status_code == 200
+    sim_body = sim.json()
+    assert sim_body["is_simulation"] is True
+    assert sim_body["mednex_priority"]["emergency_avg_wait_min"] <= sim_body["fcfs"]["emergency_avg_wait_min"]
+
+    admin_hdr = _login(client, "admin.ops", os.environ["MEDNEX_ADMIN_PASSWORD"])
+    imp = client.post(
+        "/api/evaluation/import",
+        json={
+            "model_version": "official-test-v1",
+            "triage_accuracy": 0.912,
+            "emergency_recall": 0.968,
+            "emergency_false_negatives": 9,
+            "department_accuracy": 0.945,
+            "weighted_undertriage_error": 0.28,
+            "abstention_rate": 0.04,
+            "confusion_matrix": [[48, 2, 0, 0, 0], [1, 89, 5, 0, 0], [0, 4, 150, 12, 2], [0, 0, 10, 155, 8], [0, 0, 1, 8, 105]],
+        },
+        headers=admin_hdr,
+    )
+    assert imp.status_code == 200
+    ev_after = client.get("/api/evaluation").json()
+    assert ev_after["official_evaluation_status"] == "evaluated"
+    assert ev_after["official_evaluation"]["metrics"]["emergency_recall"] == 0.968
+
+    # Clean back to Not evaluated
+    clr = client.delete("/api/evaluation", headers=admin_hdr)
+    assert clr.status_code == 200
+    assert client.get("/api/evaluation").json()["evaluation_status"] == "not_evaluated"
+
+
+def test_missing_invalid_api_handling_and_demo_reset(client: TestClient):
+    nurse_hdr = _login(client, "nurse.anita", os.environ["MEDNEX_NURSE_PASSWORD"])
+    # Blank chief complaint must fail Pydantic validation with structured 422
+    bad = client.post(
+        "/api/patients",
+        json={"display_name": "Bad Input", "chief_complaint": "   "},
+        headers=nurse_hdr,
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"] == "validation_error"
+
+    # Demo reset restores clean 10-patient synthetic baseline
+    rst = client.post("/api/demo/reset", headers=nurse_hdr)
+    assert rst.status_code == 200
+    assert rst.json()["seeded_patients"] == 10

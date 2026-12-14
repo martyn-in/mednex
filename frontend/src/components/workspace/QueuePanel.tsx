@@ -1,0 +1,526 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  BellRing,
+  Check,
+  CheckCircle2,
+  History,
+  Play,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Stethoscope,
+  X,
+} from "lucide-react";
+import { api, ApiError } from "../../lib/api";
+import { formatWaitDuration } from "../../lib/priority";
+import { PriorityBadge, QueueStatusBadge } from "../PriorityBadge";
+import { TableSkeleton } from "../Skeletons";
+import { useAuth } from "../AuthContext";
+import { useToast } from "../ToastProvider";
+import type { DepartmentItem, EscalationAlertItem, QueueItem } from "../../types/mednex";
+
+interface QueueResponse {
+  items: QueueItem[];
+  total: number;
+  unacknowledged_alerts: EscalationAlertItem[];
+}
+
+interface PatientDrawerPayload {
+  patient: { id: number; patient_code: string; display_name: string; age: number | null; sex: string };
+  intake_records: Array<{ chief_complaint: string; systolic_bp: number | null; diastolic_bp: number | null; spo2: number | null }>;
+  queue_entries: Array<{
+    token_number: string;
+    arrival_time: string | null;
+    review_confirmed_at: string | null;
+    consultation_started_at: string | null;
+    completed_at: string | null;
+  }>;
+  reviews: Array<{
+    id: number;
+    reviewer_username: string;
+    action: string;
+    confirmed_triage_level: number;
+    confirmed_department: string;
+    override_reason: string | null;
+    created_at: string;
+  }>;
+  history: Array<{
+    id: number;
+    action: string;
+    details: string;
+    created_at: string;
+  }>;
+}
+
+export const QueuePanel: React.FC<{
+  initialDeptFilter: string;
+  onInspectAssessment: (patientId: number) => void;
+  onQueueUpdated: () => void;
+}> = ({ initialDeptFilter, onInspectAssessment, onQueueUpdated }) => {
+  const [data, setData] = useState<QueueResponse | null>(null);
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [search, setSearch] = useState("");
+  const [deptFilter, setDeptFilter] = useState(initialDeptFilter || "All");
+  const [prioFilter, setPrioFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [sortBy, setSortBy] = useState<"default" | "wait_desc" | "arrival_desc">("default");
+
+  const [drawerData, setDrawerData] = useState<PatientDrawerPayload | null>(null);
+  const { session, setAuthModalOpen } = useAuth();
+  const { notify } = useToast();
+
+  useEffect(() => {
+    setDeptFilter(initialDeptFilter || "All");
+  }, [initialDeptFilter]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerData(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const fetchQueue = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (deptFilter !== "All") params.set("department", deptFilter);
+      if (prioFilter !== "All") params.set("priority", prioFilter);
+      if (statusFilter !== "All") params.set("status", statusFilter);
+      if (search.trim()) params.set("search", search.trim());
+
+      const [qRes, dRes] = await Promise.all([
+        api.get<QueueResponse>(`/api/queue?${params.toString()}`),
+        api.get<{ items: DepartmentItem[] }>("/api/departments"),
+      ]);
+      setData(qRes);
+      setDepartments(dRes.items);
+    } catch {
+      notify("error", "Unable to load patient queue");
+    } finally {
+      setLoading(false);
+    }
+  }, [deptFilter, prioFilter, statusFilter, search, notify]);
+
+  useEffect(() => {
+    fetchQueue();
+  }, [fetchQueue]);
+
+  const sortedItems = useMemo(() => {
+    if (!data) return [];
+    const copy = [...data.items];
+    if (sortBy === "wait_desc") {
+      copy.sort((a, b) => b.waiting_minutes - a.waiting_minutes);
+    } else if (sortBy === "arrival_desc") {
+      copy.sort((a, b) => new Date(b.arrival_time).getTime() - new Date(a.arrival_time).getTime());
+    }
+    return copy;
+  }, [data, sortBy]);
+
+  const handleStatusChange = async (queueId: number, status: string) => {
+    if (!session) {
+      notify("warning", "Sign in required");
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      await api.patch(`/api/queue/${queueId}/status`, { status });
+      notify("success", "Patient status updated");
+      await fetchQueue();
+      onQueueUpdated();
+    } catch (err) {
+      notify("error", "Update blocked", err instanceof ApiError ? err.message : undefined);
+    }
+  };
+
+  const handleAcknowledge = async (alertId: number) => {
+    if (!session) {
+      notify("warning", "Sign in required");
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      await api.post(`/api/alerts/${alertId}/acknowledge`, { notes: "Acknowledged in Patient Queue" });
+      notify("success", "Urgent alert acknowledged");
+      await fetchQueue();
+      onQueueUpdated();
+    } catch (err) {
+      notify("error", "Acknowledge failed", err instanceof ApiError ? err.message : undefined);
+    }
+  };
+
+  const openDrawer = async (patientId: number) => {
+    if (!session) {
+      notify("warning", "Sign in required", "Sign in as clinical staff to inspect patient records.");
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      const res = await api.get<PatientDrawerPayload>(`/api/patients/${patientId}`);
+      setDrawerData(res);
+    } catch {
+      notify("error", "Unable to load patient details");
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">Live Patient Queue</h3>
+          <p className="text-xs sm:text-sm text-[#425864]">
+            Ordered by confirmed clinical priority while keeping chronological fairness within each tier.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={fetchQueue}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Refresh Queue</span>
+        </button>
+      </div>
+
+      {data && data.unacknowledged_alerts.length > 0 && (
+        <div role="alert" className="rounded-2xl border border-red-300 bg-red-50/95 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-semibold text-red-950">
+            <BellRing className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />
+            <span>Unacknowledged Urgent Clinical Alerts ({data.unacknowledged_alerts.length})</span>
+          </div>
+          <div className="space-y-2">
+            {data.unacknowledged_alerts.map((al) => (
+              <div
+                key={al.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-white border border-red-200 px-3.5 py-2.5 text-xs"
+              >
+                <span className="font-medium text-[#091C26]">{al.message}</span>
+                <button
+                  type="button"
+                  onClick={() => handleAcknowledge(al.id)}
+                  className="inline-flex items-center gap-1 rounded-full bg-red-700 text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-red-800 shrink-0 min-h-[34px]"
+                >
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>Acknowledge</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Search & Filters */}
+      <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="relative">
+          <Search className="h-4 w-4 text-[#425864] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search patients by ID, name, token, or complaint"
+            placeholder="Search patient, token, complaint..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full rounded-xl border border-[#D5DFE5] bg-[#F8FAFC] pl-9 pr-3 py-2 text-xs sm:text-sm min-h-[42px]"
+          />
+        </div>
+
+        <select
+          aria-label="Filter by department"
+          value={deptFilter}
+          onChange={(e) => setDeptFilter(e.target.value)}
+          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+        >
+          <option value="All">All Departments</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.name}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by priority"
+          value={prioFilter}
+          onChange={(e) => setPrioFilter(e.target.value)}
+          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+        >
+          <option value="All">All Priorities</option>
+          <option value="1">P1 · Critical</option>
+          <option value="2">P2 · Emergent</option>
+          <option value="3">P3 · Urgent</option>
+          <option value="4">P4 · Standard</option>
+          <option value="5">P5 · Routine</option>
+        </select>
+
+        <select
+          aria-label="Filter by queue status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+        >
+          <option value="All">All Statuses</option>
+          <option value="awaiting_review">Awaiting Review</option>
+          <option value="waiting">Waiting OPD</option>
+          <option value="under_consultation">In Consultation</option>
+          <option value="completed">Completed</option>
+          <option value="referred_emergency">Immediate Referral</option>
+        </select>
+
+        <select
+          aria-label="Sort queue"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+        >
+          <option value="default">Sort: Priority & Arrival</option>
+          <option value="wait_desc">Sort: Longest Wait</option>
+          <option value="arrival_desc">Sort: Newest Arrival</option>
+        </select>
+      </div>
+
+      {loading ? (
+        <TableSkeleton rows={6} />
+      ) : sortedItems.length === 0 ? (
+        <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-8 text-center text-sm text-[#425864]">
+          No patients match the selected filters.
+        </div>
+      ) : (
+        <>
+          {/* Desktop Readable Glass Table */}
+          <div className="hidden md:block rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-[#F8FAFC] text-xs font-semibold text-[#425864] border-b border-[#D5DFE5]">
+                <tr>
+                  <th className="px-4 py-3.5">Patient / Token</th>
+                  <th className="px-4 py-3.5">Arrival / Wait</th>
+                  <th className="px-4 py-3.5">Priority</th>
+                  <th className="px-4 py-3.5">Department</th>
+                  <th className="px-4 py-3.5">Status</th>
+                  <th className="px-4 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#D5DFE5]">
+                {sortedItems.map((item) => {
+                  const urgent = item.requires_immediate_review || item.escalation_triggered;
+                  return (
+                    <tr
+                      key={item.id}
+                      onClick={() => openDrawer(item.patient_id)}
+                      className={`cursor-pointer transition-colors hover:bg-[#F8FAFC] ${
+                        urgent ? "bg-red-50/40" : ""
+                      }`}
+                    >
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2">
+                          {urgent && <ShieldAlert className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />}
+                          <div>
+                            <p className="font-semibold text-[#091C26]">{item.display_name}</p>
+                            <p className="text-xs text-[#425864] tabular-nums">
+                              {item.token_number} · {item.patient_code}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-xs tabular-nums">
+                        <p className="font-semibold text-[#091C26]">{formatWaitDuration(item.waiting_minutes)}</p>
+                        <p className="text-[#425864]">
+                          {new Date(item.arrival_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <PriorityBadge
+                          level={item.confirmed_priority ?? item.preliminary_priority}
+                          isPreliminary={item.confirmed_priority === null}
+                          abstained={item.abstained && item.confirmed_priority === null}
+                        />
+                      </td>
+                      <td className="px-4 py-3.5 text-xs font-semibold text-[#091C26]">{item.effective_department}</td>
+                      <td className="px-4 py-3.5">
+                        <QueueStatusBadge status={item.status} />
+                      </td>
+                      <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onInspectAssessment(item.patient_id)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63]"
+                          >
+                            <Stethoscope className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                            <span>Assess</span>
+                          </button>
+
+                          {item.status === "waiting" && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(item.id, "under_consultation")}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
+                            >
+                              <Play className="h-3 w-3" aria-hidden="true" />
+                              <span>Consult</span>
+                            </button>
+                          )}
+                          {item.status === "under_consultation" && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(item.id, "completed")}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#075E63] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#091C26]"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Complete</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Responsive Cards */}
+          <div className="md:hidden space-y-3">
+            {sortedItems.map((item) => (
+              <article
+                key={item.id}
+                className={`rounded-2xl border p-4 space-y-3 bg-white ${
+                  item.escalation_triggered || item.requires_immediate_review
+                    ? "border-red-300"
+                    : "border-[#D5DFE5]"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h4 className="font-semibold text-[#091C26]">{item.display_name}</h4>
+                    <p className="text-xs text-[#425864]">
+                      {item.token_number} · {item.patient_code}
+                    </p>
+                  </div>
+                  <PriorityBadge
+                    level={item.confirmed_priority ?? item.preliminary_priority}
+                    isPreliminary={item.confirmed_priority === null}
+                    abstained={item.abstained && item.confirmed_priority === null}
+                  />
+                </div>
+                <p className="text-xs text-[#425864]">{item.chief_complaint}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#091C26]">{item.effective_department}</span>
+                  <QueueStatusBadge status={item.status} />
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onInspectAssessment(item.patient_id)}
+                    className="flex-1 rounded-full border border-[#D5DFE5] bg-white py-2 text-xs font-semibold text-[#091C26] min-h-[42px]"
+                  >
+                    Assess
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDrawer(item.patient_id)}
+                    className="flex-1 rounded-full bg-[#091C26] text-white py-2 text-xs font-semibold min-h-[42px]"
+                  >
+                    Details
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Animated Contextual Patient Detail Drawer */}
+      {drawerData && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Patient Clinical Detail Drawer"
+          className="fixed inset-0 z-[95] flex justify-end bg-[#091C26]/30 backdrop-blur-sm"
+        >
+          <div className="liquid-glass-solid w-full max-w-lg h-full overflow-y-auto p-6 sm:p-7 space-y-5 border-l border-[#D5DFE5]">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D5DFE5]/50 pb-4">
+              <div>
+                <h4 className="font-display text-lg font-bold text-[#091C26]">
+                  {drawerData.patient.display_name}
+                </h4>
+                <p className="text-xs text-[#425864]">
+                  {drawerData.patient.patient_code} · Age {drawerData.patient.age ?? "N/A"} ·{" "}
+                  {drawerData.patient.sex}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerData(null)}
+                aria-label="Close patient drawer"
+                className="rounded-full h-10 w-10 border border-[#D5DFE5] bg-white flex items-center justify-center text-[#091C26]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {drawerData.intake_records[0] && (
+              <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
+                <p className="font-semibold text-[#091C26]">Presenting Complaint & Vitals</p>
+                <p className="text-[#425864]">{drawerData.intake_records[0].chief_complaint}</p>
+                <p className="text-[#425864] tabular-nums">
+                  BP:{" "}
+                  {drawerData.intake_records[0].systolic_bp !== null &&
+                  drawerData.intake_records[0].diastolic_bp !== null
+                    ? `${drawerData.intake_records[0].systolic_bp}/${drawerData.intake_records[0].diastolic_bp} mmHg`
+                    : "Missing"}{" "}
+                  · SpO2:{" "}
+                  {drawerData.intake_records[0].spo2 !== null
+                    ? `${drawerData.intake_records[0].spo2}%`
+                    : "Missing"}
+                </p>
+              </div>
+            )}
+
+            <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
+              <p className="font-semibold text-[#091C26]">Clinician Review History</p>
+              {drawerData.reviews.length === 0 ? (
+                <p className="text-[#425864]">Awaiting initial clinician review.</p>
+              ) : (
+                drawerData.reviews.map((r) => (
+                  <div key={r.id} className="border-t border-[#D5DFE5] pt-2 first:border-0 first:pt-0">
+                    <p className="font-semibold text-[#091C26]">
+                      {r.reviewer_username} · {r.action} → P{r.confirmed_triage_level} ({r.confirmed_department})
+                    </p>
+                    {r.override_reason && <p className="text-[#425864]">Reason: {r.override_reason}</p>}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
+              <p className="font-semibold text-[#091C26] flex items-center gap-1.5">
+                <History className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                <span>Audit Timeline</span>
+              </p>
+              {drawerData.history.map((h) => (
+                <div key={h.id} className="border-t border-[#D5DFE5] pt-2 first:border-0 first:pt-0">
+                  <p className="font-medium text-[#091C26]">{h.action}</p>
+                  <p className="text-[#425864]">{h.details}</p>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const pid = drawerData.patient.id;
+                setDrawerData(null);
+                onInspectAssessment(pid);
+              }}
+              className="w-full rounded-full bg-[#091C26] text-white py-3 text-sm font-semibold hover:bg-[#075E63] min-h-[44px]"
+            >
+              Open Full Assessment
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

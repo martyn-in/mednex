@@ -1,0 +1,210 @@
+{
+  "schema_version": "1.0",
+  "rule_set_version": "synthetic-demo-v1.0.0",
+  "source": "synthetic_demo_rubric",
+  "is_official_rubric": false,
+  "clinical_validity_notice": "SYNTHETIC DEMONSTRATION RULES ONLY. Official organizer clinical rubric has not been imported yet. Thresholds and triggers below exist solely to demonstrate deterministic safety overrides and must NOT be treated as validated clinical guidelines.",
+  "priority_scale": {
+    "most_urgent": 1,
+    "least_urgent": 5,
+    "emergency_levels": [1, 2],
+    "definitions": {
+      "1": {
+        "name": "Critical / Immediate Review (Demo)",
+        "target_review_minutes": 0,
+        "color_token": "critical",
+        "description": "Synthetic demo tier for potentially life-threatening presentation requiring immediate clinician attention."
+      },
+      "2": {
+        "name": "Emergent / High Priority (Demo)",
+        "target_review_minutes": 10,
+        "color_token": "emergent",
+        "description": "Synthetic demo tier for high-risk symptoms or abnormal vital signs needing urgent clinical evaluation."
+      },
+      "3": {
+        "name": "Urgent (Demo)",
+        "target_review_minutes": 30,
+        "color_token": "urgent",
+        "description": "Synthetic demo tier for acute symptoms that require prompt assessment without immediate instability."
+      },
+      "4": {
+        "name": "Less Urgent (Demo)",
+        "target_review_minutes": 60,
+        "color_token": "semi_urgent",
+        "description": "Synthetic demo tier for stable sub-acute complaints suitable for standard OPD queue."
+      },
+      "5": {
+        "name": "Non-Urgent / Routine (Demo)",
+        "target_review_minutes": 120,
+        "color_token": "routine",
+        "description": "Synthetic demo tier for mild, chronic, or routine follow-up OPD visits."
+      }
+    }
+  },
+  "input_validation_bounds": {
+    "age": { "min": 0, "max": 120, "unit": "years" },
+    "systolic_bp": { "min": 40, "max": 300, "unit": "mmHg" },
+    "diastolic_bp": { "min": 20, "max": 200, "unit": "mmHg" },
+    "pulse_rate": { "min": 20, "max": 250, "unit": "bpm" },
+    "spo2": { "min": 30, "max": 100, "unit": "%" },
+    "temperature": {
+      "C": { "min": 25.0, "max": 45.0, "likely_fahrenheit_if_above": 50.0 },
+      "F": { "min": 77.0, "max": 113.0, "likely_celsius_if_below": 50.0 }
+    },
+    "symptom_duration_hours": { "min": 0, "max": 87600 }
+  },
+  "abstention_policy": {
+    "min_calibrated_confidence": 0.50,
+    "min_probability_margin": 0.10,
+    "abstain_on_missing_core_vitals_count": 3,
+    "abstain_on_invalid_vitals": true,
+    "require_human_review_always": true
+  },
+  "escalation_rules": [
+    {
+      "rule_id": "DEMO-ESC-001",
+      "name": "Severe Hypoxemia (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency Medicine",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "vital_lt",
+      "field": "spo2",
+      "threshold": 90,
+      "reason": "Synthetic demo rule triggered: SpO2 below 90% flags potential severe respiratory compromise requiring immediate clinician verification."
+    },
+    {
+      "rule_id": "DEMO-ESC-002",
+      "name": "Severe Hypotension (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency Medicine",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "vital_lt",
+      "field": "systolic_bp",
+      "threshold": 90,
+      "reason": "Synthetic demo rule triggered: Systolic blood pressure below 90 mmHg flags possible hemodynamic instability for immediate clinical review."
+    },
+    {
+      "rule_id": "DEMO-ESC-003",
+      "name": "Critical Unconscious / Airway Red Flag (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency Medicine",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "keyword_any",
+      "keywords": [
+        "unconscious", "unresponsive", "not breathing", "cardiac arrest", "seizure", "convulsion",
+        "fainted and not waking", "severe bleeding", "active bleeding",
+        "बेहोश", "सांस नहीं", "दौरा", "खून बह रहा",
+        "behosh", "saans nahi", "daura", "khoon beh raha",
+        "స్పృహ కోల్పోయారు", "శ్వాస ఆడటం లేదు", "మూర్ఛ",
+        "spruha ledu", "spruha kolpoyaru", "swasa aadatam ledu", "oopiri aadatam ledu", "moorcha", "fits"
+      ],
+      "reason": "Synthetic demo rule triggered: Complaint contains critical airway, consciousness, seizure, or hemorrhage terms requiring immediate human review."
+    },
+    {
+      "rule_id": "DEMO-ESC-004",
+      "name": "Acute Chest Pain / Cardiac Red Flag (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Cardiology",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "keyword_any",
+      "keywords": [
+        "chest pain", "chest tightness", "crushing chest", "radiating to left arm", "chest heaviness",
+        "सीने में दर्द", "छाती में दर्द", "दिल में दर्द",
+        "seene mein dard", "chhati mein dard", "chati me dard", "dil mein dard",
+        "ఛాతీ నొప్పి", "గుండె నొప్పి", "ఛాతీలో బిగుతు",
+        "chati noppi", "chaati noppi", "gunde noppi", "gundelo noppi"
+      ],
+      "reason": "Synthetic demo rule triggered: Acute chest pain or cardiac-type complaint requires urgent clinician assessment and ECG evaluation."
+    },
+    {
+      "rule_id": "DEMO-ESC-005",
+      "name": "Acute Neurological Deficit Red Flag (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Neurology",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "keyword_any",
+      "keywords": [
+        "sudden weakness", "one side weakness", "slurred speech", "facial droop", "paralysis", "stroke",
+        "लकवा", "मुंह टेढ़ा", "बोलने में दिक्कत",
+        "lakwa", "muh tedha", "bolne mein dikkat",
+        "పక్షవాతం", "మాట తడబాటు", "ముఖం వంకర",
+        "pakshavatam", "maata tadabatu", "cheyyi kaalu panicheyatam ledu"
+      ],
+      "reason": "Synthetic demo rule triggered: Potential acute neurological deficit keywords detected; requires immediate clinician assessment."
+    },
+    {
+      "rule_id": "DEMO-ESC-006",
+      "name": "Markedly Elevated Blood Pressure (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Emergency Medicine",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "vital_ge_any",
+      "fields": [
+        { "field": "systolic_bp", "threshold": 180 },
+        { "field": "diastolic_bp", "threshold": 120 }
+      ],
+      "reason": "Synthetic demo rule triggered: Severe hypertension reading (>=180/120 mmHg) flagged for urgent clinician evaluation."
+    },
+    {
+      "rule_id": "DEMO-ESC-007",
+      "name": "Marked Tachycardia or Bradycardia (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Emergency Medicine",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "vital_outside_range",
+      "field": "pulse_rate",
+      "min_normal": 45,
+      "max_normal": 130,
+      "reason": "Synthetic demo rule triggered: Extreme pulse rate (<45 or >130 bpm) requires prompt clinical review."
+    },
+    {
+      "rule_id": "DEMO-ESC-008",
+      "name": "Hyperpyrexia >= 40.0 C (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "General Medicine",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "temp_celsius_ge",
+      "threshold": 40.0,
+      "reason": "Synthetic demo rule triggered: Validated temperature >= 40.0 C (104.0 F) flagged for urgent assessment."
+    },
+    {
+      "rule_id": "DEMO-ESC-009",
+      "name": "Acute Respiratory Distress Complaint (Synthetic Demo)",
+      "is_synthetic_demo": true,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Pulmonology",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "keyword_any",
+      "keywords": [
+        "shortness of breath", "difficulty breathing", "cannot breathe", "severe breathlessness", "wheezing badly",
+        "सांस फूलना", "सांस लेने में तकलीफ", "दम घुट रहा",
+        "saans phoolna", "saans lene mein takleef", "dam ghut raha",
+        "ఊపిరి ఆడటం లేదు", "శ్వాస తీసుకోవడం కష్టం", "దమ్ము",
+        "oopiri aadadam ledu", "swasa kashtam", "dammu"
+      ],
+      "reason": "Synthetic demo rule triggered: Acute dyspnea / breathing difficulty complaint detected across multilingual keywords."
+    }
+  ],
+  "prohibited_outputs": [
+    "autonomous_diagnosis",
+    "medication_prescription",
+    "definitive_treatment_plan"
+  ]
+}

@@ -1,0 +1,1 @@
+"""MedNex FastAPI application package."""

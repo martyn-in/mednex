@@ -1,0 +1,65 @@
+{
+  "model_version": "mednex-v2.0.0",
+  "trained_at": "2026-12-08T13:27:55.003817+00:00",
+  "total_duration_seconds": 49.08,
+  "dataset_source": "synthetic_demo_30k",
+  "is_official_dataset": false,
+  "record_count": 30000,
+  "splits": {
+    "train_count": 18000,
+    "validation_calibration_count": 6000,
+    "holdout_test_count": 6000,
+    "holdout_test_path": "data/holdout_test_split.csv"
+  },
+  "departments": [
+    "Cardiology",
+    "ENT",
+    "Emergency Medicine",
+    "General Medicine",
+    "Neurology",
+    "Orthopedics",
+    "Pediatrics",
+    "Pulmonology"
+  ],
+  "triage_distribution": {
+    "1": 1540,
+    "2": 5088,
+    "3": 8911,
+    "4": 8831,
+    "5": 5630
+  },
+  "selected_triage_model": "random_forest",
+  "triage_candidate_comparison_validation": {
+    "logistic_regression": {
+      "train_seconds": 12.46,
+      "validation_weighted_undertriage_error": 0.7018,
+      "validation_emergency_recall": 0.9774,
+      "validation_emergency_false_negatives": 30,
+      "validation_accuracy": 0.4805,
+      "validation_f1_macro": 0.5214,
+      "validation_ece": 0.2191
+    },
+    "random_forest": {
+      "train_seconds": 5.24,
+      "validation_weighted_undertriage_error": 0.42,
+      "validation_emergency_recall": 0.957,
+      "validation_emergency_false_negatives": 57,
+      "validation_accuracy": 0.8535,
+      "validation_f1_macro": 0.8719,
+      "validation_ece": 0.0316
+    }
+  },
+  "selected_department_model": "logistic_regression",
+  "department_candidate_comparison_validation": {
+    "logistic_regression": {
+      "validation_accuracy": 0.9483,
+      "validation_f1_macro": 0.9503
+    },
+    "random_forest": {
+      "validation_accuracy": 0.945,
+      "validation_f1_macro": 0.9453
+    }
+  },
+  "optimization_objective": "Bayes minimum expected asymmetric cost (~20x emergency under-triage penalty)",
+  "calibration_method": "sigmoid (Platt scaling on held-out validation fold)"
+}

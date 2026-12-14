@@ -1,0 +1,31 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Databases & datasets
+data/*.db
+data/*.db-*
+data/*.sqlite*
+data/*.csv
+!data/README.md
+
+# Serialized model binaries (reproducible via `python3 -m ml.train`)
+models/*.joblib
+models/latest_evaluation.json
+
+# Node / Frontend / Vercel
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.vercel/
+frontend/.vercel/
+*.log
+.DS_Store
