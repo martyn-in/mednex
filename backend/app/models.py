@@ -29,14 +29,19 @@ class UserAccount(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(64), unique=True, nullable=False, index=True)
+    staff_id = Column(String(40), unique=True, nullable=True, index=True)
+    email = Column(String(120), unique=True, nullable=True, index=True)
     full_name = Column(String(120), nullable=False)
     role = Column(String(32), nullable=False)
+    organization = Column(String(140), default="MedNex General Hospital", nullable=False)
+    assigned_departments = Column(JSON, default=list, nullable=False)
+    is_demo_account = Column(Boolean, default=False, nullable=False)
     password_hash = Column(String(256), nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     __table_args__ = (
-        CheckConstraint("role IN ('nurse', 'doctor', 'admin')", name="ck_user_role"),
+        CheckConstraint("role IN ('nurse', 'doctor', 'admin', 'reception')", name="ck_user_role"),
     )
 
 
@@ -169,7 +174,7 @@ class QueueEntry(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
-    assessment_id = Column(Integer, ForeignKey("triage_assessments.id", ondelete="CASCADE"), nullable=False, unique=True)
+    assessment_id = Column(Integer, ForeignKey("triage_assessments.id", ondelete="CASCADE"), nullable=True, unique=True)
     token_number = Column(String(32), unique=True, nullable=False, index=True)
     confirmed_priority = Column(Integer, nullable=True)
     preliminary_priority = Column(Integer, nullable=True)
@@ -186,7 +191,7 @@ class QueueEntry(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('awaiting_review', 'waiting', 'under_consultation', 'completed', 'referred_emergency')",
+            "status IN ('awaiting_triage', 'awaiting_review', 'waiting', 'under_consultation', 'completed', 'referred_emergency')",
             name="ck_queue_status",
         ),
     )

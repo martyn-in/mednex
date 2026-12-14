@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.app.auth import require_roles
+from backend.app.auth import assert_patient_scope_authorized, require_roles
 from backend.app.database import get_db
 from backend.app.models import (
     AuditLog,
@@ -32,12 +32,14 @@ router = APIRouter(prefix="/api/triage", tags=["Triage"])
 def execute_triage(
     payload: TriageRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
 ):
     if payload.patient_id is not None:
         patient = db.query(Patient).filter(Patient.id == payload.patient_id).first()
         if not patient:
             raise HTTPException(status_code=404, detail=f"Patient #{payload.patient_id} not found.")
+        if user.is_demo_account and not patient.is_synthetic:
+            raise HTTPException(status_code=403, detail="Demo accounts are isolated to synthetic patient records.")
         if payload.intake_record_id is not None:
             intake = (
                 db.query(PatientIntakeRecord)
@@ -170,12 +172,13 @@ def review_triage_assessment(
     assessment_id: int,
     payload: ClinicalReviewRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
 ):
     assessment = db.query(TriageAssessment).filter(TriageAssessment.id == assessment_id).first()
     if not assessment:
         raise HTTPException(status_code=404, detail=f"Triage assessment #{assessment_id} not found.")
 
+    patient = db.query(Patient).filter(Patient.id == assessment.patient_id).first()
     dept = db.query(Department).filter(Department.name == payload.confirmed_department).first()
     if not dept:
         raise HTTPException(status_code=422, detail=f"Unknown department '{payload.confirmed_department}'.")
@@ -184,6 +187,12 @@ def review_triage_assessment(
         raise HTTPException(status_code=422, detail="Override reason is required when correcting a suggested priority.")
 
     queue_entry = db.query(QueueEntry).filter(QueueEntry.assessment_id == assessment.id).first()
+    current_dept = (
+        (queue_entry.confirmed_department or queue_entry.recommended_department)
+        if queue_entry
+        else assessment.recommended_department
+    )
+    assert_patient_scope_authorized(user, bool(patient.is_synthetic) if patient else True, current_dept)
     now = datetime.now(timezone.utc)
 
     before_state = {

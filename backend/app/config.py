@@ -52,6 +52,7 @@ class Settings:
         )
     )
     SEED_DEMO_ON_STARTUP: bool = os.getenv("MEDNEX_SEED_DEMO_ON_STARTUP", "false").lower() in ("1", "true", "yes")
+    ENABLE_DEMO_LOGIN: bool = os.getenv("MEDNEX_ENABLE_DEMO_LOGIN", "true").lower() in ("1", "true", "yes")
 
 
 settings = Settings()

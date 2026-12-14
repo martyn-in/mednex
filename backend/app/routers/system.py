@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import desc, text
 from sqlalchemy.orm import Session
 
-from backend.app.auth import require_roles
+from backend.app.auth import hash_password, require_roles
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.demo_seed import DEMO_SCENARIOS, reset_all_demo_data
@@ -23,6 +23,7 @@ from backend.app.models import (
     UserAccount,
 )
 from backend.app.safety_engine import load_active_rules
+from backend.app.schemas import StaffCreateRequest, StaffUpdateRequest
 from backend.app.triage_service import model_registry, next_patient_code, persist_triage_assessment, run_triage_inference, safety_engine
 from ml.text_features import detect_complaint_languages
 
@@ -271,3 +272,140 @@ def import_patients_json(
     )
     db.commit()
     return {"imported_count": imported}
+
+
+@router.get("/admin/staff")
+def list_staff_accounts(
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_roles(["admin"])),
+):
+    """List hospital staff and demo accounts cleanly without exposing password hashes."""
+    users = db.query(UserAccount).order_by(UserAccount.id).all()
+    return {
+        "items": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "staff_id": u.staff_id,
+                "email": u.email,
+                "full_name": u.full_name,
+                "role": u.role,
+                "organization": u.organization,
+                "assigned_departments": list(u.assigned_departments or []),
+                "is_demo_account": bool(u.is_demo_account),
+                "is_active": u.is_active,
+                "created_at": u.created_at.isoformat() if u.created_at else None,
+            }
+            for u in users
+        ]
+    }
+
+
+@router.post("/admin/staff", status_code=201)
+def create_staff_account(
+    payload: StaffCreateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_roles(["admin"])),
+):
+    uname = payload.username.strip()
+    if db.query(UserAccount).filter(UserAccount.username == uname).first():
+        raise HTTPException(status_code=409, detail=f"Username '{uname}' already exists.")
+    if payload.staff_id and db.query(UserAccount).filter(UserAccount.staff_id == payload.staff_id.strip()).first():
+        raise HTTPException(status_code=409, detail=f"Staff ID '{payload.staff_id}' already exists.")
+    if payload.email and db.query(UserAccount).filter(UserAccount.email == payload.email.strip().lower()).first():
+        raise HTTPException(status_code=409, detail=f"Email '{payload.email}' already exists.")
+
+    acc = UserAccount(
+        username=uname,
+        staff_id=payload.staff_id.strip() if payload.staff_id else None,
+        email=payload.email.strip().lower() if payload.email else None,
+        full_name=payload.full_name.strip(),
+        role=payload.role,
+        organization=payload.organization.strip(),
+        assigned_departments=payload.assigned_departments if payload.role == "doctor" else [],
+        is_demo_account=False,
+        password_hash=hash_password(payload.password),
+        is_active=True,
+    )
+    db.add(acc)
+    db.flush()
+    db.add(
+        AuditLog(
+            actor_username=user.username,
+            actor_role=user.role,
+            action="staff_account_created",
+            entity_type="user_account",
+            entity_id=str(acc.id),
+            after_state={
+                "username": acc.username,
+                "role": acc.role,
+                "assigned_departments": acc.assigned_departments,
+            },
+            details=f"Admin created staff account '{acc.username}' ({acc.role}).",
+        )
+    )
+    db.commit()
+    return {
+        "id": acc.id,
+        "username": acc.username,
+        "staff_id": acc.staff_id,
+        "email": acc.email,
+        "full_name": acc.full_name,
+        "role": acc.role,
+        "assigned_departments": acc.assigned_departments,
+        "is_active": acc.is_active,
+    }
+
+
+@router.patch("/admin/staff/{staff_user_id}")
+def update_staff_account(
+    staff_user_id: int,
+    payload: StaffUpdateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_roles(["admin"])),
+):
+    acc = db.query(UserAccount).filter(UserAccount.id == staff_user_id).first()
+    if not acc:
+        raise HTTPException(status_code=404, detail=f"Staff account #{staff_user_id} not found.")
+
+    before = {
+        "role": acc.role,
+        "assigned_departments": list(acc.assigned_departments or []),
+        "is_active": acc.is_active,
+    }
+    if payload.full_name is not None:
+        acc.full_name = payload.full_name.strip()
+    if payload.role is not None:
+        acc.role = payload.role
+    if payload.assigned_departments is not None:
+        acc.assigned_departments = payload.assigned_departments
+    if payload.is_active is not None:
+        acc.is_active = payload.is_active
+    if payload.new_password:
+        acc.password_hash = hash_password(payload.new_password)
+
+    db.add(
+        AuditLog(
+            actor_username=user.username,
+            actor_role=user.role,
+            action="staff_account_updated",
+            entity_type="user_account",
+            entity_id=str(acc.id),
+            before_state=before,
+            after_state={
+                "role": acc.role,
+                "assigned_departments": list(acc.assigned_departments or []),
+                "is_active": acc.is_active,
+                "password_reset": bool(payload.new_password),
+            },
+            details=f"Updated account '{acc.username}' ({acc.role}).",
+        )
+    )
+    db.commit()
+    return {
+        "id": acc.id,
+        "username": acc.username,
+        "role": acc.role,
+        "assigned_departments": list(acc.assigned_departments or []),
+        "is_active": acc.is_active,
+    }

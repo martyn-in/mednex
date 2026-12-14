@@ -272,18 +272,31 @@ def persist_triage_assessment(
     db.add(assessment)
     db.flush()
 
-    queue_entry = QueueEntry(
-        patient_id=patient.id,
-        assessment_id=assessment.id,
-        token_number=next_token_number(db),
-        confirmed_priority=None,
-        preliminary_priority=result["preliminary_triage_level"],
-        recommended_department=result["recommended_department"] or "General Medicine",
-        confirmed_department=None,
-        status="awaiting_review",
-        arrival_time=arrival_time or datetime.now(timezone.utc),
+    existing_queue = (
+        db.query(QueueEntry)
+        .filter(QueueEntry.patient_id == patient.id, QueueEntry.assessment_id.is_(None))
+        .order_by(QueueEntry.id.desc())
+        .first()
     )
-    db.add(queue_entry)
+    if existing_queue:
+        existing_queue.assessment_id = assessment.id
+        existing_queue.preliminary_priority = result["preliminary_triage_level"]
+        existing_queue.recommended_department = result["recommended_department"] or "General Medicine"
+        existing_queue.status = "awaiting_review"
+        queue_entry = existing_queue
+    else:
+        queue_entry = QueueEntry(
+            patient_id=patient.id,
+            assessment_id=assessment.id,
+            token_number=next_token_number(db),
+            confirmed_priority=None,
+            preliminary_priority=result["preliminary_triage_level"],
+            recommended_department=result["recommended_department"] or "General Medicine",
+            confirmed_department=None,
+            status="awaiting_review",
+            arrival_time=arrival_time or datetime.now(timezone.utc),
+        )
+        db.add(queue_entry)
     db.flush()
 
     # Create explicit EscalationAlert for urgent escalation, abstention, or invalid vitals

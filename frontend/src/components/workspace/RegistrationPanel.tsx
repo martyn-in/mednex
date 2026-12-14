@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Send } from "lucide-react";
+import { AlertTriangle, Send, Ticket } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
@@ -41,14 +41,65 @@ const EMPTY_FORM: FormState = {
 };
 
 export const RegistrationPanel: React.FC<{
+  existingPatientId?: number | null;
   onRegistered: (patientId: number) => void;
-}> = ({ onRegistered }) => {
+}> = ({ existingPatientId = null, onRegistered }) => {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [inlineWarnings, setInlineWarnings] = useState<string[]>([]);
+  const [issuedTokenInfo, setIssuedTokenInfo] = useState<{
+    patientCode: string;
+    tokenNumber: string;
+    displayName: string;
+  } | null>(null);
 
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
+  const isReception = session?.role === "reception";
+
+  useEffect(() => {
+    if (!existingPatientId || !session || isReception) return;
+    api
+      .get<{
+        patient: { id: number; patient_code: string; display_name: string; age: number | null; sex: FormState["sex"] };
+        intake_records: Array<{
+          chief_complaint: string;
+          symptom_duration_hours: number | null;
+          systolic_bp: number | null;
+          diastolic_bp: number | null;
+          pulse_rate: number | null;
+          temperature: number | null;
+          temperature_unit: string | null;
+          spo2: number | null;
+          known_conditions: string;
+          current_medications: string;
+          additional_observations: string;
+        }>;
+      }>(`/api/patients/${existingPatientId}`)
+      .then((res) => {
+        const latest = res.intake_records?.[0];
+        setForm({
+          patient_code: res.patient.patient_code,
+          display_name: res.patient.display_name,
+          age: res.patient.age != null ? String(res.patient.age) : "",
+          sex: res.patient.sex || "unknown",
+          chief_complaint: latest?.chief_complaint || "",
+          symptom_duration_hours: latest?.symptom_duration_hours != null ? String(latest.symptom_duration_hours) : "",
+          systolic_bp: latest?.systolic_bp != null ? String(latest.systolic_bp) : "",
+          diastolic_bp: latest?.diastolic_bp != null ? String(latest.diastolic_bp) : "",
+          pulse_rate: latest?.pulse_rate != null ? String(latest.pulse_rate) : "",
+          temperature: latest?.temperature != null ? String(latest.temperature) : "",
+          temperature_unit: latest?.temperature_unit || "C",
+          spo2: latest?.spo2 != null ? String(latest.spo2) : "",
+          known_conditions: latest?.known_conditions || "",
+          current_medications: latest?.current_medications || "",
+          additional_observations: latest?.additional_observations || "",
+        });
+      })
+      .catch(() => {
+        notify("error", "Unable to load patient for clinical triage intake");
+      });
+  }, [existingPatientId, session, isReception, notify]);
 
   useEffect(() => {
     const warns: string[] = [];
@@ -84,15 +135,42 @@ export const RegistrationPanel: React.FC<{
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session) {
-      notify("warning", "Sign in required", "Sign in as Nurse, Doctor, or Admin to register a patient.");
+      notify("warning", "Sign in required", "Sign in to register a patient.");
       setAuthModalOpen(true);
       return;
     }
 
     setSubmitting(true);
     try {
+      if (existingPatientId && !isReception) {
+        const res = await api.post<{
+          patient: { id: number; patient_code: string };
+          queue_entry?: { token_number: string };
+        }>(`/api/patients/${existingPatientId}/intake`, {
+          chief_complaint: form.chief_complaint.trim(),
+          symptom_duration_hours: toOptNum(form.symptom_duration_hours),
+          systolic_bp: toOptNum(form.systolic_bp),
+          diastolic_bp: toOptNum(form.diastolic_bp),
+          pulse_rate: toOptNum(form.pulse_rate),
+          temperature: toOptNum(form.temperature),
+          temperature_unit: form.temperature_unit,
+          spo2: toOptNum(form.spo2),
+          known_conditions: form.known_conditions.trim(),
+          current_medications: form.current_medications.trim(),
+          additional_observations: form.additional_observations.trim(),
+          run_triage_immediately: true,
+        });
+        notify(
+          "success",
+          `Triage completed for ${res.patient.patient_code}`,
+          res.queue_entry ? `Token ${res.queue_entry.token_number} ready for clinician confirmation.` : undefined
+        );
+        onRegistered(res.patient.id);
+        return;
+      }
+
       const res = await api.post<{
-        patient: { id: number; patient_code: string };
+        patient: { id: number; patient_code: string; display_name: string };
         queue_entry?: { token_number: string };
       }>("/api/patients", {
         patient_code: form.patient_code.trim() || null,
@@ -112,16 +190,30 @@ export const RegistrationPanel: React.FC<{
         additional_observations: form.additional_observations.trim(),
         is_demo_scenario: false,
         demo_scenario_key: null,
-        run_triage_immediately: true,
+        run_triage_immediately: !isReception,
       });
 
-      notify(
-        "success",
-        `Registered ${res.patient.patient_code}`,
-        res.queue_entry ? `Token ${res.queue_entry.token_number} ready for clinician review.` : undefined
-      );
-      setForm(EMPTY_FORM);
-      onRegistered(res.patient.id);
+      if (isReception) {
+        setIssuedTokenInfo({
+          patientCode: res.patient.patient_code,
+          tokenNumber: res.queue_entry?.token_number || "Pending",
+          displayName: res.patient.display_name,
+        });
+        notify(
+          "success",
+          `Token ${res.queue_entry?.token_number || ""} issued`,
+          `${res.patient.display_name} queued for Triage Nurse clinical intake.`
+        );
+        setForm(EMPTY_FORM);
+      } else {
+        notify(
+          "success",
+          `Registered ${res.patient.patient_code}`,
+          res.queue_entry ? `Token ${res.queue_entry.token_number} ready for clinician review.` : undefined
+        );
+        setForm(EMPTY_FORM);
+        onRegistered(res.patient.id);
+      }
     } catch (err) {
       notify("error", "Registration failed", err instanceof ApiError ? err.message : undefined);
     } finally {
@@ -133,20 +225,60 @@ export const RegistrationPanel: React.FC<{
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">Patient Registration</h3>
+          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">
+            {isReception
+              ? "Reception Registration & Token Generation"
+              : existingPatientId
+              ? "Clinical Vitals & AI Triage Intake"
+              : "Patient Registration & Clinical Triage"}
+          </h3>
           <p className="text-xs sm:text-sm text-[#425864]">
-            Required fields are marked <span className="font-semibold text-[#091C26]">*</span>.
+            {isReception
+              ? "Front-desk check-in generates a queue token and routes the patient to the Triage Nurse. Required fields marked *."
+              : "Required fields are marked *."}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => setForm(EMPTY_FORM)}
+          onClick={() => {
+            setForm(EMPTY_FORM);
+            setIssuedTokenInfo(null);
+          }}
           className="rounded-full border border-[#D5DFE5] bg-white/85 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] self-start sm:self-auto min-h-[40px]"
         >
           Clear Form
         </button>
       </div>
+
+      {issuedTokenInfo && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#80DDD5] bg-[#EAF6FA] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <span className="h-10 w-10 rounded-xl bg-[#075E63] text-white flex items-center justify-center shrink-0">
+              <Ticket className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#075E63]">OPD Queue Token Issued</p>
+              <p className="text-base font-bold text-[#091C26]">
+                Token {issuedTokenInfo.tokenNumber} — {issuedTokenInfo.displayName} ({issuedTokenInfo.patientCode})
+              </p>
+              <p className="text-xs text-[#425864]">
+                Patient placed in Triage Nurse intake queue (`Awaiting Vitals &amp; Triage`).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRegistered(0)}
+            className="rounded-full bg-[#091C26] text-white px-4 py-2 text-xs font-semibold hover:bg-[#075E63] self-start sm:self-auto"
+          >
+            View Token Board
+          </button>
+        </div>
+      )}
 
       {inlineWarnings.length > 0 && (
         <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
@@ -409,7 +541,15 @@ export const RegistrationPanel: React.FC<{
             className="inline-flex items-center gap-2 rounded-full bg-[#091C26] text-white px-7 py-3 text-sm font-semibold hover:bg-[#075E63] transition-colors min-h-[48px] disabled:opacity-60"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
-            <span>{submitting ? "Submitting Intake..." : "Register & Run Triage"}</span>
+            <span>
+              {submitting
+                ? "Submitting Intake..."
+                : isReception
+                ? "Register & Issue Token"
+                : existingPatientId
+                ? "Save Vitals & Run AI Triage"
+                : "Register & Run Triage"}
+            </span>
           </button>
         </div>
       </form>

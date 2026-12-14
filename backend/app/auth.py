@@ -43,10 +43,23 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def create_access_token(username: str, role: str, full_name: str) -> str:
+def create_access_token(
+    username: str,
+    role: str,
+    full_name: str,
+    staff_id: Optional[str] = None,
+    is_demo_account: bool = False,
+) -> str:
     """Create a signed HMAC-SHA256 stateless token with explicit expiration."""
     exp = int((datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp())
-    payload = {"sub": username, "role": role, "name": full_name, "exp": exp}
+    payload = {
+        "sub": username,
+        "role": role,
+        "name": full_name,
+        "staff_id": staff_id,
+        "demo": bool(is_demo_account),
+        "exp": exp,
+    }
     payload_bytes = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     sig = hmac.new(settings.SECRET_KEY.encode("utf-8"), payload_bytes, hashlib.sha256).digest()
     sig_bytes = base64.urlsafe_b64encode(sig)
@@ -120,3 +133,27 @@ def require_roles(allowed_roles: Iterable[str]) -> Callable:
         return user
 
     return _checker
+
+
+def is_doctor_authorized_for_department(user: Optional[UserAccount], department: Optional[str]) -> bool:
+    """Verify doctor's assigned departments cover the patient's department; non-doctors are not department-scoped."""
+    if user is None or user.role != "doctor":
+        return True
+    assigned = [str(d).strip() for d in (user.assigned_departments or []) if str(d).strip()]
+    if not department:
+        return False
+    return department.strip() in assigned
+
+
+def assert_patient_scope_authorized(user: UserAccount, patient_is_synthetic: bool, department: Optional[str]) -> None:
+    """Enforce strict demo-data isolation and doctor department scoping."""
+    if user.is_demo_account and not patient_is_synthetic:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo accounts are strictly isolated to synthetic patient records.",
+        )
+    if user.role == "doctor" and not is_doctor_authorized_for_department(user, department):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access restricted: department '{department or 'Unassigned'}' is outside your assigned departments ({', '.join(user.assigned_departments or []) or 'None'}).",
+        )

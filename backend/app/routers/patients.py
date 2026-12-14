@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.app.auth import require_roles
+from backend.app.auth import assert_patient_scope_authorized, is_doctor_authorized_for_department, require_roles
 from backend.app.database import get_db
 from backend.app.models import (
     AuditLog,
@@ -19,8 +19,8 @@ from backend.app.models import (
     TriageAssessment,
     UserAccount,
 )
-from backend.app.schemas import PatientCreateRequest
-from backend.app.triage_service import next_patient_code, persist_triage_assessment, run_triage_inference
+from backend.app.schemas import IntakeUpdateRequest, PatientCreateRequest
+from backend.app.triage_service import next_patient_code, next_token_number, persist_triage_assessment, run_triage_inference
 from ml.text_features import detect_complaint_languages
 
 router = APIRouter(prefix="/api/patients", tags=["Patients"])
@@ -113,8 +113,14 @@ def _serialize_queue(q: QueueEntry) -> dict:
 def register_patient(
     payload: PatientCreateRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor", "reception"])),
 ):
+    if user.role == "reception" and payload.run_triage_immediately:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Reception staff cannot trigger clinical triage assessments. Register with run_triage_immediately=false to issue an intake token for the Triage Nurse.",
+        )
+
     code = payload.patient_code.strip() if payload.patient_code else next_patient_code(db)
     if db.query(Patient).filter(Patient.patient_code == code).first():
         raise HTTPException(status_code=409, detail=f"Patient code '{code}' already exists.")
@@ -174,10 +180,104 @@ def register_patient(
             actor_username=user.username,
             actor_role=user.role,
         )
+    else:
+        queue_obj = QueueEntry(
+            patient_id=patient.id,
+            assessment_id=None,
+            token_number=next_token_number(db),
+            confirmed_priority=None,
+            preliminary_priority=None,
+            recommended_department="OPD Triage Desk",
+            confirmed_department=None,
+            status="awaiting_triage",
+        )
+        db.add(queue_obj)
+        db.flush()
+        db.add(
+            AuditLog(
+                actor_username=user.username,
+                actor_role=user.role,
+                action="token_issued",
+                entity_type="queue_entry",
+                entity_id=str(queue_obj.id),
+                after_state={"token_number": queue_obj.token_number, "status": "awaiting_triage"},
+                details=f"Token {queue_obj.token_number} issued by {user.role}; awaiting Triage Nurse clinical intake.",
+            )
+        )
 
     db.commit()
     db.refresh(patient)
 
+    return {
+        "patient": _serialize_patient_summary(patient, db),
+        "intake_record_id": intake.id,
+        "assessment": _serialize_assessment(assessment_obj) if assessment_obj else None,
+        "triage_detail": triage_output,
+        "queue_entry": _serialize_queue(queue_obj) if queue_obj else None,
+    }
+
+
+@router.post("/{patient_id}/intake")
+def record_clinical_intake_and_triage(
+    patient_id: int,
+    payload: IntakeUpdateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
+):
+    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail=f"Patient #{patient_id} not found.")
+    if user.is_demo_account and not patient.is_synthetic:
+        raise HTTPException(status_code=403, detail="Demo accounts cannot access non-synthetic records.")
+
+    intake = PatientIntakeRecord(
+        patient_id=patient.id,
+        chief_complaint=payload.chief_complaint.strip(),
+        detected_languages=detect_complaint_languages(payload.chief_complaint),
+        symptom_duration_hours=payload.symptom_duration_hours,
+        systolic_bp=payload.systolic_bp,
+        diastolic_bp=payload.diastolic_bp,
+        pulse_rate=payload.pulse_rate,
+        temperature=payload.temperature,
+        temperature_unit=(payload.temperature_unit or "").strip(),
+        spo2=payload.spo2,
+        known_conditions=payload.known_conditions,
+        current_medications=payload.current_medications,
+        additional_observations=payload.additional_observations,
+    )
+    db.add(intake)
+    db.flush()
+
+    intake_dict = {
+        "age": patient.age,
+        "sex": patient.sex,
+        "chief_complaint": intake.chief_complaint,
+        "symptom_duration_hours": intake.symptom_duration_hours,
+        "systolic_bp": intake.systolic_bp,
+        "diastolic_bp": intake.diastolic_bp,
+        "pulse_rate": intake.pulse_rate,
+        "temperature": intake.temperature,
+        "temperature_unit": intake.temperature_unit,
+        "spo2": intake.spo2,
+        "known_conditions": intake.known_conditions,
+        "current_medications": intake.current_medications,
+        "additional_observations": intake.additional_observations,
+    }
+    assessment_obj = None
+    queue_obj = None
+    triage_output = None
+    if payload.run_triage_immediately:
+        triage_output = run_triage_inference(intake_dict)
+        assessment_obj, queue_obj = persist_triage_assessment(
+            db,
+            patient=patient,
+            intake_record=intake,
+            result=triage_output,
+            actor_username=user.username,
+            actor_role=user.role,
+        )
+
+    db.commit()
     return {
         "patient": _serialize_patient_summary(patient, db),
         "intake_record_id": intake.id,
@@ -192,11 +292,36 @@ def list_patients(
     search: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor", "reception", "admin"])),
 ):
-    q = db.query(Patient).order_by(desc(Patient.id))
-    patients = q.limit(limit).all()
+    q = db.query(Patient)
+    if user.is_demo_account:
+        q = q.filter(Patient.is_synthetic == True)
+    patients = q.order_by(desc(Patient.id)).limit(limit).all()
     items = [_serialize_patient_summary(p, db) for p in patients]
+
+    if user.role == "doctor":
+        filtered = []
+        for it in items:
+            qe = it.get("queue_entry")
+            la = it.get("latest_assessment")
+            dept = (qe and (qe.get("confirmed_department") or qe.get("recommended_department"))) or (
+                la and la.get("recommended_department")
+            )
+            if is_doctor_authorized_for_department(user, dept):
+                filtered.append(it)
+        items = filtered
+    elif user.role in ("reception", "admin"):
+        # Administrative and reception staff view registry/token metadata without diagnostic reasoning fields
+        for it in items:
+            if it.get("latest_assessment"):
+                it["latest_assessment"] = {
+                    "id": it["latest_assessment"]["id"],
+                    "preliminary_triage_level": it["latest_assessment"]["preliminary_triage_level"],
+                    "recommended_department": it["latest_assessment"]["recommended_department"],
+                    "is_preliminary": it["latest_assessment"]["is_preliminary"],
+                }
+
     if search:
         s = search.strip().lower()
         items = [
@@ -205,6 +330,7 @@ def list_patients(
             if s in it["patient_code"].lower()
             or s in it["display_name"].lower()
             or s in (it["latest_complaint"] or "").lower()
+            or s in ((it.get("queue_entry") or {}).get("token_number", "").lower())
         ]
     return {"items": items, "total": len(items)}
 
@@ -213,11 +339,30 @@ def list_patients(
 def get_patient_detail(
     patient_id: int,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
 ):
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(status_code=404, detail=f"Patient #{patient_id} not found.")
+
+    latest_q = (
+        db.query(QueueEntry)
+        .filter(QueueEntry.patient_id == patient.id)
+        .order_by(desc(QueueEntry.id))
+        .first()
+    )
+    latest_a = (
+        db.query(TriageAssessment)
+        .filter(TriageAssessment.patient_id == patient.id)
+        .order_by(desc(TriageAssessment.id))
+        .first()
+    )
+    eff_dept = (
+        (latest_q.confirmed_department or latest_q.recommended_department)
+        if latest_q
+        else (latest_a.recommended_department if latest_a else None)
+    )
+    assert_patient_scope_authorized(user, bool(patient.is_synthetic), eff_dept)
 
     intakes = (
         db.query(PatientIntakeRecord)
