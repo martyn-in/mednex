@@ -6,9 +6,19 @@ import { ToastProvider } from "./components/ToastProvider";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
 import type { UserRole } from "./types/mednex";
 
-const AuthPortalPage = lazy(() =>
-  import("./pages/AuthPortalPage").then((m) => ({ default: m.AuthPortalPage }))
+const EntryHeroPage = lazy(() =>
+  import("./pages/EntryHeroPage").then((m) => ({ default: m.EntryHeroPage }))
 );
+const DoctorLoginPage = lazy(() =>
+  import("./pages/DoctorLoginPage").then((m) => ({ default: m.DoctorLoginPage }))
+);
+const ClinicianLoginPage = lazy(() =>
+  import("./pages/ClinicianLoginPage").then((m) => ({ default: m.ClinicianLoginPage }))
+);
+const AdminLoginPage = lazy(() =>
+  import("./pages/AdminLoginPage").then((m) => ({ default: m.AdminLoginPage }))
+);
+
 const NurseWorkspacePage = lazy(() =>
   import("./pages/NurseWorkspacePage").then((m) => ({ default: m.NurseWorkspacePage }))
 );
@@ -56,15 +66,24 @@ const WorkspaceRedirect: React.FC = () => {
   return <Navigate to={getRoleHomePath(session.role)} replace />;
 };
 
+const AdminOrReceptionWorkspace: React.FC = () => {
+  const { session } = useAuth();
+  if (session?.role === "reception") {
+    return <ReceptionWorkspacePage />;
+  }
+  return <AdminWorkspacePage />;
+};
+
 const ProtectedWorkspaceRoute: React.FC<{
   allowedRoles: UserRole[];
+  unauthRedirect?: string;
   children: React.ReactNode;
-}> = ({ allowedRoles, children }) => {
+}> = ({ allowedRoles, unauthRedirect = "/", children }) => {
   const { session, initializing } = useAuth();
 
   if (initializing) return <PageLoader />;
   if (!session) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={unauthRedirect} replace />;
   }
 
   if (!allowedRoles.includes(session.role)) {
@@ -108,60 +127,59 @@ export const App: React.FC = () => {
         <BrowserRouter>
           <Suspense fallback={<PageLoader />}>
             <Routes>
-              {/* Role Selection & Sign-In Entry Portal */}
-              <Route path="/" element={<AuthPortalPage />} />
-              <Route path="/login" element={<AuthPortalPage />} />
+              {/* Separate Entry Hero Page & Role-Specific Authentication Pages */}
+              <Route path="/" element={<EntryHeroPage />} />
+              <Route path="/login" element={<Navigate to="/" replace />} />
+              <Route path="/login/doctor" element={<DoctorLoginPage />} />
+              <Route path="/login/clinician" element={<ClinicianLoginPage />} />
+              <Route path="/login/admin" element={<AdminLoginPage />} />
 
-              {/* Role Home Redirect */}
-              <Route path="/workspace" element={<WorkspaceRedirect />} />
-
-              {/* Role-Specific Primary Workspaces */}
+              {/* Primary Role Workspaces */}
               <Route
-                path="/workspace/nurse"
+                path="/doctor"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["nurse"]}>
-                    <NurseWorkspacePage />
-                  </ProtectedWorkspaceRoute>
-                }
-              />
-              <Route
-                path="/workspace/doctor"
-                element={
-                  <ProtectedWorkspaceRoute allowedRoles={["doctor"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["doctor"]} unauthRedirect="/login/doctor">
                     <DoctorWorkspacePage />
                   </ProtectedWorkspaceRoute>
                 }
               />
               <Route
-                path="/workspace/admin"
+                path="/clinician"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["admin"]}>
-                    <AdminWorkspacePage />
+                  <ProtectedWorkspaceRoute allowedRoles={["nurse"]} unauthRedirect="/login/clinician">
+                    <NurseWorkspacePage />
                   </ProtectedWorkspaceRoute>
                 }
               />
               <Route
+                path="/admin"
+                element={
+                  <ProtectedWorkspaceRoute allowedRoles={["admin", "reception"]} unauthRedirect="/login/admin">
+                    <AdminOrReceptionWorkspace />
+                  </ProtectedWorkspaceRoute>
+                }
+              />
+
+              {/* Workspace Redirect & Alias Routes */}
+              <Route path="/workspace" element={<WorkspaceRedirect />} />
+              <Route path="/workspace/doctor" element={<Navigate to="/doctor" replace />} />
+              <Route path="/workspace/nurse" element={<Navigate to="/clinician" replace />} />
+              <Route path="/workspace/admin" element={<Navigate to="/admin" replace />} />
+              <Route path="/workspace/reception" element={<Navigate to="/admin" replace />} />
+
+              {/* Shared Authorized Clinical & Operational Modules */}
+              <Route
                 path="/workspace/staff"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["admin"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["admin"]} unauthRedirect="/login/admin">
                     <StaffManagementPage />
                   </ProtectedWorkspaceRoute>
                 }
               />
               <Route
-                path="/workspace/reception"
-                element={
-                  <ProtectedWorkspaceRoute allowedRoles={["reception"]}>
-                    <ReceptionWorkspacePage />
-                  </ProtectedWorkspaceRoute>
-                }
-              />
-
-              {/* Role-Authorized Functional Modules */}
-              <Route
                 path="/workspace/register"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["nurse", "reception"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["nurse", "reception"]} unauthRedirect="/login/clinician">
                     <RegistrationPage />
                   </ProtectedWorkspaceRoute>
                 }
@@ -169,7 +187,7 @@ export const App: React.FC = () => {
               <Route
                 path="/workspace/triage"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["nurse", "doctor"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["nurse", "doctor"]} unauthRedirect="/login/clinician">
                     <TriagePage />
                   </ProtectedWorkspaceRoute>
                 }
@@ -177,7 +195,7 @@ export const App: React.FC = () => {
               <Route
                 path="/workspace/triage/:patientId"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["nurse", "doctor"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["nurse", "doctor"]} unauthRedirect="/login/clinician">
                     <TriagePage />
                   </ProtectedWorkspaceRoute>
                 }
@@ -201,7 +219,7 @@ export const App: React.FC = () => {
               <Route
                 path="/workspace/analytics"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["admin"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["admin"]} unauthRedirect="/login/admin">
                     <AnalyticsPage />
                   </ProtectedWorkspaceRoute>
                 }
@@ -209,7 +227,7 @@ export const App: React.FC = () => {
               <Route
                 path="/workspace/settings"
                 element={
-                  <ProtectedWorkspaceRoute allowedRoles={["admin"]}>
+                  <ProtectedWorkspaceRoute allowedRoles={["admin"]} unauthRedirect="/login/admin">
                     <SettingsPage />
                   </ProtectedWorkspaceRoute>
                 }

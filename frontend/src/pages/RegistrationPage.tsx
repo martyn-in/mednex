@@ -17,7 +17,7 @@ export const RegistrationPage: React.FC = () => {
         existingPatientId={existingPatientId}
         onRegistered={(pid) => {
           if (session?.role === "reception") {
-            navigate("/workspace/reception");
+            navigate("/admin");
           } else {
             navigate(`/workspace/triage/${pid}`);
           }

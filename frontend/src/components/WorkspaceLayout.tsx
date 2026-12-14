@@ -40,27 +40,27 @@ interface NavItem {
 
 const ROLE_NAV_ITEMS: Record<UserRole, NavItem[]> = {
   nurse: [
-    { label: "Triage Desk", to: "/workspace/nurse", icon: Stethoscope, end: true },
+    { label: "Triage Desk", to: "/clinician", icon: Stethoscope, end: true },
     { label: "Intake & Vitals", to: "/workspace/register", icon: UserPlus },
     { label: "AI Assessments", to: "/workspace/triage", icon: Activity },
     { label: "OPD Queue", to: "/workspace/queue", icon: ListChecks },
     { label: "Departments", to: "/workspace/departments", icon: Building2 },
   ],
   doctor: [
-    { label: "Doctor Console", to: "/workspace/doctor", icon: Activity, end: true },
+    { label: "Doctor Console", to: "/doctor", icon: Activity, end: true },
     { label: "Department Queue", to: "/workspace/queue", icon: ListChecks },
     { label: "Patient Assessment", to: "/workspace/triage", icon: Stethoscope },
     { label: "Departments", to: "/workspace/departments", icon: Building2 },
   ],
   admin: [
-    { label: "Hospital Overview", to: "/workspace/admin", icon: LayoutDashboard, end: true },
+    { label: "Hospital Overview", to: "/admin", icon: LayoutDashboard, end: true },
     { label: "Departments", to: "/workspace/departments", icon: Building2 },
     { label: "Staff & Roles", to: "/workspace/staff", icon: Users },
     { label: "Analytics & AI Eval", to: "/workspace/analytics", icon: BarChart3 },
     { label: "Audit & Settings", to: "/workspace/settings", icon: Settings },
   ],
   reception: [
-    { label: "Reception Desk", to: "/workspace/reception", icon: ClipboardList, end: true },
+    { label: "Reception Desk", to: "/admin", icon: ClipboardList, end: true },
     { label: "Register & Token", to: "/workspace/register", icon: UserPlus },
     { label: "OPD Queue Status", to: "/workspace/queue", icon: ListChecks },
     { label: "Departments", to: "/workspace/departments", icon: Building2 },

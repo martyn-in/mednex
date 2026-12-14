@@ -22,13 +22,13 @@ interface AuthContextValue {
 export function getRoleHomePath(role: UserRole): string {
   switch (role) {
     case "nurse":
-      return "/workspace/nurse";
+      return "/clinician";
     case "doctor":
-      return "/workspace/doctor";
+      return "/doctor";
     case "admin":
-      return "/workspace/admin";
+      return "/admin";
     case "reception":
-      return "/workspace/reception";
+      return "/admin";
     default:
       return "/";
   }
@@ -43,7 +43,7 @@ export function getRoleDisplayLabel(role: UserRole): string {
     case "admin":
       return "Hospital Administrator";
     case "reception":
-      return "Reception Staff";
+      return "Administration & Reception Staff";
     default:
       return role;
   }
