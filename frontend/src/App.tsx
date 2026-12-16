@@ -1,23 +1,67 @@
-import React, { Suspense, lazy } from "react";
+import React, { Component, Suspense, lazy } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useParams } from "react-router-dom";
-import { ShieldAlert } from "lucide-react";
+import { RefreshCw, ShieldAlert } from "lucide-react";
 import { AuthProvider, getRoleDisplayLabel, getRoleHomePath, useAuth } from "./components/AuthContext";
 import { ToastProvider } from "./components/ToastProvider";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
+import { EntryHeroPage } from "./pages/EntryHeroPage";
+import { DoctorLoginPage } from "./pages/DoctorLoginPage";
+import { ClinicianLoginPage } from "./pages/ClinicianLoginPage";
+import { AdminLoginPage } from "./pages/AdminLoginPage";
 import type { UserRole } from "./types/mednex";
 
-const EntryHeroPage = lazy(() =>
-  import("./pages/EntryHeroPage").then((m) => ({ default: m.EntryHeroPage }))
-);
-const DoctorLoginPage = lazy(() =>
-  import("./pages/DoctorLoginPage").then((m) => ({ default: m.DoctorLoginPage }))
-);
-const ClinicianLoginPage = lazy(() =>
-  import("./pages/ClinicianLoginPage").then((m) => ({ default: m.ClinicianLoginPage }))
-);
-const AdminLoginPage = lazy(() =>
-  import("./pages/AdminLoginPage").then((m) => ({ default: m.AdminLoginPage }))
-);
+class ChunkErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Failed to load module." };
+  }
+
+  componentDidCatch(error: Error) {
+    const msg = error?.message || "";
+    const isChunkErr =
+      msg.includes("Failed to fetch dynamically imported module") ||
+      msg.includes("Importing a module script failed") ||
+      msg.includes("Loading chunk");
+    if (isChunkErr && typeof window !== "undefined") {
+      const reloaded = sessionStorage.getItem("mednex_chunk_reload");
+      if (!reloaded) {
+        sessionStorage.setItem("mednex_chunk_reload", "1");
+        window.location.reload();
+      }
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-[60vh] flex items-center justify-center p-6">
+          <div className="max-w-md w-full liquid-glass-solid rounded-3xl p-7 text-center space-y-4">
+            <h1 className="font-display text-xl font-bold text-[#091C26]">Workspace update available</h1>
+            <p className="text-xs sm:text-sm text-[#425864]">
+              A newer version of MedNex was deployed. Reload once to load the updated interface.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem("mednex_chunk_reload");
+                window.location.reload();
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#091C26] text-white px-5 py-2.5 text-xs font-semibold hover:bg-[#075E63]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reload MedNex</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const NurseWorkspacePage = lazy(() =>
   import("./pages/NurseWorkspacePage").then((m) => ({ default: m.NurseWorkspacePage }))
@@ -125,8 +169,9 @@ export const App: React.FC = () => {
     <ToastProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
+          <ChunkErrorBoundary>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
               {/* Separate Entry Hero Page & Role-Specific Authentication Pages */}
               <Route path="/" element={<EntryHeroPage />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
@@ -243,7 +288,8 @@ export const App: React.FC = () => {
               <Route path="/settings" element={<Navigate to="/workspace/settings" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-          </Suspense>
+            </Suspense>
+          </ChunkErrorBoundary>
         </BrowserRouter>
       </AuthProvider>
     </ToastProvider>

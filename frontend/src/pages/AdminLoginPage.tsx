@@ -124,9 +124,9 @@ export const AdminLoginPage: React.FC = () => {
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-5 py-8">
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: "easeOut" }}
+          transition={{ duration: 0.2, ease: "easeOut" }}
           className="w-full max-w-md liquid-glass-solid rounded-[28px] p-7 sm:p-9 space-y-6"
         >
           <div className="flex items-center gap-3.5 border-b border-[#D5DFE5] pb-5">

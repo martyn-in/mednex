@@ -57,9 +57,9 @@
 
 .display-hero {
   font-family: "Instrument Serif", Georgia, "Times New Roman", serif;
-  font-size: clamp(3.15rem, 6.4vw, 5.65rem);
-  line-height: 0.98;
-  letter-spacing: -0.025em;
+  font-size: clamp(2.45rem, 4.5vw, 3.85rem);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
   font-weight: 400;
 }
 

@@ -38,6 +38,9 @@ def _to_login_response(user: UserAccount, token: str, org_override: str | None =
 
 @router.post("/login", response_model=LoginResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    if db.query(UserAccount).count() == 0:
+        ensure_base_records(db)
+
     raw_ident = (payload.identifier or payload.username or "").strip()
     if not raw_ident:
         raise HTTPException(status_code=422, detail="Staff ID, email, or username is required.")

@@ -101,6 +101,11 @@ def get_current_user(
         )
     payload = decode_access_token(credentials.credentials)
     user = db.query(UserAccount).filter(UserAccount.username == payload.get("sub")).first()
+    if not user and db.query(UserAccount).count() == 0:
+        from backend.app.demo_seed import ensure_base_records
+
+        ensure_base_records(db)
+        user = db.query(UserAccount).filter(UserAccount.username == payload.get("sub")).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing.")
     return user

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight, ArrowUpRight, Info } from "lucide-react";
 import { getRoleHomePath, useAuth } from "../components/AuthContext";
@@ -81,6 +81,7 @@ const ClinicianCrystalEmblem: React.FC = () => (
 
 export const EntryHeroPage: React.FC = () => {
   const { session } = useAuth();
+  const navigate = useNavigate();
   const [infoOpen, setInfoOpen] = useState(false);
 
   useEffect(() => {
@@ -111,9 +112,9 @@ export const EntryHeroPage: React.FC = () => {
       </div>
 
       {/* Minimal Top Bar */}
-      <header className="relative z-20 pt-5 px-5 sm:px-10">
+      <header className="relative z-20 pt-3.5 px-5 sm:px-8">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="liquid-glass-nav rounded-full px-4 py-2 inline-flex items-center">
+          <div className="liquid-glass-nav rounded-full px-4 py-1.5 inline-flex items-center">
             <MedNexLogo size="md" />
           </div>
 
@@ -121,7 +122,7 @@ export const EntryHeroPage: React.FC = () => {
             {session && (
               <Link
                 to={getRoleHomePath(session.role)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-4 py-2 text-xs font-semibold hover:bg-[#075E63] transition-colors min-h-[38px]"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-4 py-2 text-xs font-semibold hover:bg-[#075E63] transition-colors min-h-[36px]"
               >
                 <span>Open Workspace</span>
                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -132,7 +133,7 @@ export const EntryHeroPage: React.FC = () => {
               type="button"
               onClick={() => setInfoOpen((v) => !v)}
               aria-expanded={infoOpen}
-              className="liquid-glass-nav rounded-full px-3.5 py-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#425864] hover:text-[#091C26] min-h-[38px]"
+              className="liquid-glass-nav rounded-full px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#425864] hover:text-[#091C26] min-h-[36px]"
             >
               <Info className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
               <span>Demo environment</span>
@@ -155,34 +156,37 @@ export const EntryHeroPage: React.FC = () => {
       </header>
 
       {/* Centerpiece Hero + Dual Equal-Importance Role Cards */}
-      <main id="entry-role-cards" className="relative z-10 flex-1 flex items-center justify-center px-5 sm:px-10 py-8">
-        <div className="max-w-4xl w-full space-y-10">
+      <main id="entry-role-cards" className="relative z-10 flex-1 flex items-center justify-center px-5 sm:px-8 py-3">
+        <div className="max-w-4xl w-full space-y-5 sm:space-y-6">
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: "easeOut" }}
-            className="text-center space-y-4"
+            transition={{ duration: 0.25, ease: "easeOut" }}
+            className="text-center space-y-2.5"
           >
             <h1 className="display-hero text-[#091C26]">
               Connected care.
               <br />
               Extraordinary possibilities.
             </h1>
-            <p className="text-base sm:text-xl text-[#425864] font-normal max-w-xl mx-auto">
+            <p className="text-sm sm:text-lg text-[#425864] font-normal max-w-xl mx-auto">
               Your intelligent clinical workspace begins here.
             </p>
           </motion.div>
 
           {/* Exactly Two Equal-Importance Premium Glassmorphism Cards */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.08, ease: "easeOut" }}
-            className="grid grid-cols-1 md:grid-cols-2 gap-6"
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="grid grid-cols-1 md:grid-cols-2 gap-5"
           >
             {/* DOCTOR CARD */}
-            <article className="group liquid-glass rounded-[34px] p-7 sm:p-9 flex flex-col justify-between gap-7 transition-all duration-300 hover:bg-white/75 hover:-translate-y-1">
-              <div className="space-y-6">
+            <article
+              onClick={() => navigate("/login/doctor")}
+              className="group cursor-pointer liquid-glass rounded-[28px] p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all duration-300 hover:bg-white/75 hover:-translate-y-1"
+            >
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold tracking-[0.18em] uppercase text-[#0B2239]">
                     DOCTOR
@@ -192,7 +196,7 @@ export const EntryHeroPage: React.FC = () => {
                   </div>
                 </div>
 
-                <ul className="space-y-3 text-sm sm:text-base font-medium text-[#091C26]">
+                <ul className="space-y-2 text-sm sm:text-[15px] font-medium text-[#091C26]">
                   <li className="flex items-center gap-3">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#1E4B7A]" aria-hidden="true" />
                     <span>Department queues</span>
@@ -210,7 +214,8 @@ export const EntryHeroPage: React.FC = () => {
 
               <Link
                 to="/login/doctor"
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#071827] text-[#F8FAFC] px-6 py-3.5 text-sm font-semibold hover:bg-[#103D46] transition-colors min-h-[48px] shadow-sm"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#071827] text-[#F8FAFC] px-6 py-3 text-sm font-semibold hover:bg-[#103D46] transition-colors min-h-[44px] shadow-sm"
               >
                 <span>Doctor Login</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -218,8 +223,11 @@ export const EntryHeroPage: React.FC = () => {
             </article>
 
             {/* CLINICIAN CARD */}
-            <article className="group liquid-glass rounded-[34px] p-7 sm:p-9 flex flex-col justify-between gap-7 transition-all duration-300 hover:bg-white/75 hover:-translate-y-1">
-              <div className="space-y-6">
+            <article
+              onClick={() => navigate("/login/clinician")}
+              className="group cursor-pointer liquid-glass rounded-[28px] p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all duration-300 hover:bg-white/75 hover:-translate-y-1"
+            >
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold tracking-[0.18em] uppercase text-[#075E63]">
                     CLINICIAN
@@ -229,7 +237,7 @@ export const EntryHeroPage: React.FC = () => {
                   </div>
                 </div>
 
-                <ul className="space-y-3 text-sm sm:text-base font-medium text-[#091C26]">
+                <ul className="space-y-2 text-sm sm:text-[15px] font-medium text-[#091C26]">
                   <li className="flex items-center gap-3">
                     <span className="h-1.5 w-1.5 rounded-full bg-[#075E63]" aria-hidden="true" />
                     <span>Patient registration</span>
@@ -247,7 +255,8 @@ export const EntryHeroPage: React.FC = () => {
 
               <Link
                 to="/login/clinician"
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#075E63] text-[#F8FAFC] px-6 py-3.5 text-sm font-semibold hover:bg-[#091C26] transition-colors min-h-[48px] shadow-sm"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#075E63] text-[#F8FAFC] px-6 py-3 text-sm font-semibold hover:bg-[#091C26] transition-colors min-h-[44px] shadow-sm"
               >
                 <span>Clinician Login</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -256,10 +265,10 @@ export const EntryHeroPage: React.FC = () => {
           </motion.div>
 
           {/* Small Subtle Text Link for Administration & Staff Login */}
-          <div className="text-center pt-1">
+          <div className="text-center">
             <Link
               to="/login/admin"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#425864] hover:text-[#091C26] underline-offset-4 hover:underline py-2 px-3 rounded-full"
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#425864] hover:text-[#091C26] underline-offset-4 hover:underline py-1.5 px-3 rounded-full"
             >
               <span>Administration &amp; Staff Login</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -268,7 +277,7 @@ export const EntryHeroPage: React.FC = () => {
         </div>
       </main>
 
-      <footer className="relative z-10 pb-5 px-5 text-center text-[11px] text-[#425864]">
+      <footer className="relative z-10 pb-3 px-5 text-center text-[11px] text-[#425864]">
         MedNex · Intelligent Triage. Timely Care.
       </footer>
     </div>

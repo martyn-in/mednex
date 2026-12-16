@@ -124,9 +124,9 @@ export const ClinicianLoginPage: React.FC = () => {
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-5 py-8">
         <motion.section
-          initial={{ opacity: 0, y: 14 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: "easeOut" }}
+          transition={{ duration: 0.2, ease: "easeOut" }}
           className="w-full max-w-md liquid-glass-solid rounded-[32px] p-7 sm:p-9 space-y-6 border border-[#80DDD5]/60"
         >
           {/* Medical Pulse-Inspired Emerald & Pearl Visual */}

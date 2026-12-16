@@ -124,9 +124,9 @@ export const DoctorLoginPage: React.FC = () => {
 
       <main className="relative z-10 flex-1 flex items-center justify-center px-5 py-8">
         <motion.section
-          initial={{ opacity: 0, y: 14 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: "easeOut" }}
+          transition={{ duration: 0.2, ease: "easeOut" }}
           className="w-full max-w-md rounded-[32px] border border-white/20 bg-[#0A1F33]/75 backdrop-blur-2xl shadow-[0_28px_70px_-20px_rgba(0,0,0,0.65)] p-7 sm:p-9 space-y-6"
         >
           {/* Stethoscope-Inspired Midnight & Silver Header Visual */}
