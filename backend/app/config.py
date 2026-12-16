@@ -11,6 +11,21 @@ ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
 
+def _resolve_database_url(data_dir: Path) -> str:
+    raw = (
+        os.getenv("MEDNEX_DATABASE_URL")
+        or os.getenv("POSTGRES_PRISMA_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("DATABASE_URL")
+        or ""
+    ).strip()
+    if raw:
+        if raw.startswith("postgres://"):
+            return "postgresql://" + raw[len("postgres://") :]
+        return raw
+    return f"sqlite:///{(data_dir / 'mednex.db').as_posix()}"
+
+
 class Settings:
     APP_NAME: str = os.getenv("MEDNEX_APP_NAME", "MedNex")
     ENV: str = os.getenv("MEDNEX_ENV", "production" if os.getenv("VERCEL") == "1" else "development")
@@ -23,10 +38,7 @@ class Settings:
         else (Path("/tmp/mednex_data") if IS_VERCEL else (ROOT_DIR / "data"))
     )
 
-    DATABASE_URL: str = os.getenv(
-        "MEDNEX_DATABASE_URL",
-        f"sqlite:///{(DATA_DIR / 'mednex.db').as_posix()}",
-    )
+    DATABASE_URL: str = _resolve_database_url(DATA_DIR)
     SECRET_KEY: str = os.getenv("MEDNEX_SECRET_KEY") or secrets.token_urlsafe(48)
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("MEDNEX_ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
 

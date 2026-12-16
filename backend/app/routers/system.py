@@ -45,6 +45,7 @@ def health_check(db: Session = Depends(get_db)):
         "app_name": settings.APP_NAME,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "database_connected": db_ok,
+        "database_backend": "sqlite" if settings.DATABASE_URL.startswith("sqlite") else "postgresql",
         "ml_models_loaded": bool(model_registry.triage_bundle and model_registry.dept_bundle),
         "model_version": model_registry.manifest.get("model_version") if model_registry.manifest else "untrained",
         "dataset_source": model_registry.manifest.get("dataset_source") if model_registry.manifest else "none",

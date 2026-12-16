@@ -9,11 +9,19 @@ from backend.app.config import settings
 
 settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
+is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+connect_args = {"check_same_thread": False} if is_sqlite else {}
+engine_kwargs = {
+    "connect_args": connect_args,
+    "pool_pre_ping": True,
+    "future": True,
+}
+if not is_sqlite:
+    engine_kwargs["pool_recycle"] = 300
 
-engine = create_engine(settings.DATABASE_URL, connect_args=connect_args, future=True)
+engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
 
-if settings.DATABASE_URL.startswith("sqlite"):
+if is_sqlite:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()

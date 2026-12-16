@@ -12,7 +12,7 @@
 
 @layer base {
   html {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     background-color: #EDF4F7;
     color: var(--midnight);
     scroll-behavior: smooth;
@@ -21,7 +21,12 @@
   h1,
   h2,
   .font-display {
-    font-family: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
   *:focus-visible {
@@ -51,19 +56,19 @@
 }
 
 .display-hero {
-  font-family: "Manrope", "Inter", sans-serif;
-  font-size: clamp(2.85rem, 5.8vw, 5.15rem);
-  line-height: 1.03;
-  letter-spacing: -0.036em;
-  font-weight: 700;
+  font-family: "Instrument Serif", Georgia, "Times New Roman", serif;
+  font-size: clamp(3.15rem, 6.4vw, 5.65rem);
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  font-weight: 400;
 }
 
 .display-section {
-  font-family: "Manrope", "Inter", sans-serif;
-  font-size: clamp(1.95rem, 3.6vw, 3.05rem);
-  line-height: 1.08;
-  letter-spacing: -0.028em;
-  font-weight: 700;
+  font-family: "Instrument Serif", Georgia, "Times New Roman", serif;
+  font-size: clamp(2.1rem, 3.8vw, 3.2rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-weight: 400;
 }
 
 /* Refractive ambient mesh behind translucent glass panes */
