@@ -4,6 +4,7 @@ import { RefreshCw, ShieldAlert } from "lucide-react";
 import { AuthProvider, getRoleDisplayLabel, getRoleHomePath, useAuth } from "./components/AuthContext";
 import { ToastProvider } from "./components/ToastProvider";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
+import { LandingPage } from "./pages/LandingPage";
 import { EntryHeroPage } from "./pages/EntryHeroPage";
 import { DoctorLoginPage } from "./pages/DoctorLoginPage";
 import { ClinicianLoginPage } from "./pages/ClinicianLoginPage";
@@ -106,7 +107,7 @@ const PageLoader: React.FC = () => (
 const WorkspaceRedirect: React.FC = () => {
   const { session, initializing } = useAuth();
   if (initializing) return <PageLoader />;
-  if (!session) return <Navigate to="/" replace />;
+  if (!session) return <Navigate to="/portal" replace />;
   return <Navigate to={getRoleHomePath(session.role)} replace />;
 };
 
@@ -122,7 +123,7 @@ const ProtectedWorkspaceRoute: React.FC<{
   allowedRoles: UserRole[];
   unauthRedirect?: string;
   children: React.ReactNode;
-}> = ({ allowedRoles, unauthRedirect = "/", children }) => {
+}> = ({ allowedRoles, unauthRedirect = "/portal", children }) => {
   const { session, initializing } = useAuth();
 
   if (initializing) return <PageLoader />;
@@ -172,9 +173,10 @@ export const App: React.FC = () => {
           <ChunkErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Routes>
-              {/* Separate Entry Hero Page & Role-Specific Authentication Pages */}
-              <Route path="/" element={<EntryHeroPage />} />
-              <Route path="/login" element={<Navigate to="/" replace />} />
+              {/* Restored Interactive WebGL Landing Experience + Role Portal & Login Routes */}
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/portal" element={<EntryHeroPage />} />
+              <Route path="/login" element={<Navigate to="/portal" replace />} />
               <Route path="/login/doctor" element={<DoctorLoginPage />} />
               <Route path="/login/clinician" element={<ClinicianLoginPage />} />
               <Route path="/login/admin" element={<AdminLoginPage />} />

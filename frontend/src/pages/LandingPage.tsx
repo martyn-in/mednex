@@ -6,6 +6,7 @@ import { getDeptVisualProfile, type DepartmentCategory } from "../lib/department
 import type { DepartmentItem } from "../types/mednex";
 import { MedNexLogo } from "../components/MedNexLogo";
 import { PublicHeader } from "../components/PublicHeader";
+import { getRoleHomePath, useAuth } from "../components/AuthContext";
 import { CardSkeleton } from "../components/Skeletons";
 import { liquidGlassStore } from "../components/webgl/LiquidGlassStore";
 
@@ -24,6 +25,7 @@ const CATEGORIES: DepartmentCategory[] = [
 ];
 
 export const LandingPage: React.FC = () => {
+  const { session } = useAuth();
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [loadingDepts, setLoadingDepts] = useState(true);
   const [activeCategory, setActiveCategory] = useState<DepartmentCategory>("All");
@@ -112,20 +114,46 @@ export const LandingPage: React.FC = () => {
                 Patient registration, triage prioritization, and live department coordination.
               </p>
 
-              <div id="main-landing-cta" className="flex flex-wrap items-center gap-3.5 pt-2">
+              <div id="main-landing-cta" className="flex flex-wrap items-center gap-3 pt-2">
                 <Link
-                  to="/workspace"
+                  to={session ? getRoleHomePath(session.role) : "/portal"}
                   className="inline-flex items-center gap-2 rounded-full bg-[#091C26] text-[#F8FAFC] px-7 py-3.5 text-sm sm:text-base font-semibold hover:bg-[#075E63] transition-colors shadow-lg min-h-[48px]"
                 >
-                  <span>Open Workspace</span>
+                  <span>{session ? "Open Workspace" : "Launch MedNex"}</span>
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
 
                 <Link
-                  to="/workspace/register"
-                  className="liquid-glass-nav inline-flex items-center gap-2 rounded-full px-6 py-3.5 text-sm sm:text-base font-semibold text-[#091C26] hover:bg-white transition-colors min-h-[48px]"
+                  to="/login/clinician"
+                  className="liquid-glass-nav inline-flex items-center gap-2 rounded-full px-5 py-3.5 text-sm font-semibold text-[#075E63] hover:bg-white transition-colors min-h-[48px]"
                 >
-                  <span>Register Patient</span>
+                  <span>Clinician Login</span>
+                </Link>
+
+                <Link
+                  to="/login/doctor"
+                  className="liquid-glass-nav inline-flex items-center gap-2 rounded-full px-5 py-3.5 text-sm font-semibold text-[#091C26] hover:bg-white transition-colors min-h-[48px]"
+                >
+                  <span>Doctor Login</span>
+                </Link>
+              </div>
+
+              <div className="pt-1 flex flex-wrap items-center gap-4 text-xs text-[#425864]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById("corridor-wings")
+                      ?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" })
+                  }
+                  className="font-semibold text-[#075E63] hover:text-[#091C26] inline-flex items-center gap-1"
+                >
+                  <span>Explore Hospital Wings</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <span aria-hidden="true">·</span>
+                <Link to="/login/admin" className="hover:text-[#091C26] underline-offset-4 hover:underline">
+                  Administration &amp; Staff Login
                 </Link>
               </div>
             </div>
@@ -270,20 +298,17 @@ export const LandingPage: React.FC = () => {
           <MedNexLogo size="sm" />
 
           <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-[#091C26]">
-            <Link to="/workspace" className="hover:text-[#075E63] px-2 py-1.5">
-              Overview
+            <Link to="/portal" className="hover:text-[#075E63] px-2 py-1.5">
+              Role Portal
             </Link>
-            <Link to="/workspace/register" className="hover:text-[#075E63] px-2 py-1.5">
-              New Patient
+            <Link to="/login/clinician" className="hover:text-[#075E63] px-2 py-1.5">
+              Clinician Login
             </Link>
-            <Link to="/workspace/queue" className="hover:text-[#075E63] px-2 py-1.5">
-              Patient Queue
+            <Link to="/login/doctor" className="hover:text-[#075E63] px-2 py-1.5">
+              Doctor Login
             </Link>
-            <Link to="/workspace/departments" className="hover:text-[#075E63] px-2 py-1.5">
-              Departments
-            </Link>
-            <Link to="/workspace/analytics" className="hover:text-[#075E63] px-2 py-1.5">
-              Analytics
+            <Link to="/login/admin" className="hover:text-[#075E63] px-2 py-1.5">
+              Admin &amp; Staff
             </Link>
             <button
               type="button"

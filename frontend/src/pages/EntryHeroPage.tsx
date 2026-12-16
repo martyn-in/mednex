@@ -114,9 +114,9 @@ export const EntryHeroPage: React.FC = () => {
       {/* Minimal Top Bar */}
       <header className="relative z-20 pt-3.5 px-5 sm:px-8">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="liquid-glass-nav rounded-full px-4 py-1.5 inline-flex items-center">
+          <Link to="/" className="liquid-glass-nav rounded-full px-4 py-1.5 inline-flex items-center hover:bg-white/80 transition-colors" aria-label="Back to MedNex interactive home">
             <MedNexLogo size="md" />
-          </div>
+          </Link>
 
           <div className="relative flex items-center gap-2.5">
             {session && (
