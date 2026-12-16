@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, Upload } from "lucide-react";
+import { CheckCircle2, Download, Trash2, Upload } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { CardSkeleton, TableSkeleton } from "../components/Skeletons";
 import { useAuth } from "../components/AuthContext";
@@ -134,6 +134,21 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleClearSyntheticData = async () => {
+    if (!session || session.role !== "admin") {
+      notify("warning", "Admin role required");
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      const res = await api.post<{ cleared_patients?: number }>("/api/demo/reset?preserve_evaluations=true", {});
+      notify("success", `Cleared ${res.cleared_patients ?? 0} synthetic patient record(s)`);
+      loadAll();
+    } catch (err) {
+      notify("error", "Clear failed", err instanceof ApiError ? err.message : undefined);
+    }
+  };
+
   if (loading || !health || !rules) {
     return (
       <div className="space-y-5">
@@ -148,14 +163,24 @@ export const SettingsPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/75 pb-5">
         <h1 className="font-display text-2xl font-bold text-[#091C26]">Settings, Rules & Audit</h1>
 
-        <button
-          type="button"
-          onClick={handleExport}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 px-4 py-2 text-xs font-semibold text-[#091C26] min-h-[40px]"
-        >
-          <Download className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-          <span>Export JSON</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleClearSyntheticData}
+            className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50/80 px-4 py-2 text-xs font-semibold text-red-900 hover:bg-red-100 min-h-[40px]"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Clear Patient Queue</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 px-4 py-2 text-xs font-semibold text-[#091C26] min-h-[40px]"
+          >
+            <Download className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+            <span>Export JSON</span>
+          </button>
+        </div>
       </div>
 
       <div role="tablist" className="inline-flex rounded-full bg-[#D5DFE5]/60 p-1">

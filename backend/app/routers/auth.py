@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from backend.app.auth import create_access_token, get_current_user, verify_password
 from backend.app.config import settings
 from backend.app.database import get_db
-from backend.app.demo_seed import ensure_base_records, seed_demo_patients
-from backend.app.models import AuditLog, Patient, UserAccount
+from backend.app.demo_seed import ensure_base_records
+from backend.app.models import AuditLog, UserAccount
 from backend.app.schemas import DemoLoginRequest, ForgotPasswordRequest, LoginRequest, LoginResponse
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -104,9 +104,6 @@ def demo_login(payload: DemoLoginRequest, db: Session = Depends(get_db)):
         )
 
     ensure_base_records(db)
-    # Seed isolated synthetic demo patients automatically if none exist yet (e.g. cold serverless DB)
-    if db.query(Patient).filter(Patient.is_synthetic == True).count() == 0:
-        seed_demo_patients(db)
 
     demo_username = f"demo.{payload.portal}"
     user = (

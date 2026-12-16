@@ -12,7 +12,7 @@ TEST_DB_PATH = Path("/Users/apple/Desktop/mlrit/mednex/data/test_mednex.db")
 if TEST_DB_PATH.exists():
     TEST_DB_PATH.unlink()
 os.environ["MEDNEX_DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
-os.environ["MEDNEX_SEED_DEMO_ON_STARTUP"] = "true"
+os.environ["MEDNEX_SEED_DEMO_ON_STARTUP"] = "false"
 os.environ["MEDNEX_NURSE_PASSWORD"] = "TestNurse!26#Local"
 os.environ["MEDNEX_DOCTOR_PASSWORD"] = "TestDoctor!26#Local"
 os.environ["MEDNEX_ADMIN_PASSWORD"] = "TestAdmin!26#Local"
@@ -46,6 +46,11 @@ def test_health_and_not_evaluated_initial_state(client: TestClient):
     ev = client.get("/api/evaluation")
     assert ev.status_code == 200
     assert ev.json()["evaluation_status"] == "not_evaluated"
+
+    # Zero mock patients seeded on initial startup
+    nurse_hdr = _login(client, "nurse.anita", os.environ["MEDNEX_NURSE_PASSWORD"])
+    assert client.get("/api/patients", headers=nurse_hdr).json()["total"] == 0
+    assert client.get("/api/queue").json()["total"] == 0
 
 
 def test_rbac_enforcement(client: TestClient):
@@ -184,10 +189,11 @@ def test_missing_invalid_api_handling_and_demo_reset(client: TestClient):
     assert bad.status_code == 422
     assert bad.json()["error"] == "validation_error"
 
-    # Demo reset restores clean 10-patient synthetic baseline
+    # Reset clears transactional patient records back to 0 without seeding mock data
     rst = client.post("/api/demo/reset", headers=nurse_hdr)
     assert rst.status_code == 200
-    assert rst.json()["seeded_patients"] == 10
+    assert rst.json()["seeded_patients"] == 0
+    assert client.get("/api/patients", headers=nurse_hdr).json()["total"] == 0
 
 
 def test_portal_verification_role_boundaries_and_end_to_end_workflow(client: TestClient):

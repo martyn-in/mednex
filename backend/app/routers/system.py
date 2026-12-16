@@ -140,7 +140,7 @@ def reset_demo(
             entity_type="system",
             entity_id="demo",
             after_state=summary,
-            details=f"Reset demo database and seeded {summary['seeded_patients']} synthetic patients.",
+            details=f"Cleared {summary.get('cleared_patients', 0)} synthetic patient record(s); restored clean zero-mock baseline.",
         )
     )
     db.commit()
