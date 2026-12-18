@@ -22,6 +22,8 @@ interface EvalMetrics {
   emergency_false_negatives?: number;
   emergency_true_count?: number;
   department_accuracy?: number;
+  red_flag_micro_f1?: number;
+  primary_score?: number;
   weighted_undertriage_error?: number;
   abstention_rate?: number;
   confusion_matrix?: { labels: number[]; matrix: number[][] };
@@ -107,6 +109,7 @@ export const AnalyticsSection: React.FC = () => {
       const res = await api.post<SimulationResponse>("/api/simulation", {
         num_patients: numPatients,
         arrival_rate_per_hour: arrivalRate,
+        use_official_arrival_log: true,
         doctors_multiplier: 1.0,
         seed: 42,
       });
@@ -313,9 +316,13 @@ export const AnalyticsSection: React.FC = () => {
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4">
-                  <p className="text-xs font-medium text-[#425864]">Under-Triage Error (20x)</p>
+                  <p className="text-xs font-medium text-[#425864]">
+                    {activeEval.metrics.primary_score !== undefined ? "H1 Primary Score" : "Under-Triage Error (20x)"}
+                  </p>
                   <p className="font-display text-2xl font-bold text-[#091C26] mt-1 tabular-nums">
-                    {activeEval.metrics.weighted_undertriage_error ?? "N/A"}
+                    {activeEval.metrics.primary_score !== undefined
+                      ? activeEval.metrics.primary_score.toFixed(4)
+                      : activeEval.metrics.weighted_undertriage_error ?? "N/A"}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4">
@@ -343,7 +350,7 @@ export const AnalyticsSection: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {cm && (
+                {cm && Array.isArray(cm.labels) && Array.isArray(cm.matrix) && (
                   <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-5 space-y-3">
                     <h3 className="text-sm font-semibold text-[#091C26]">Triage Confusion Matrix</h3>
                     <div className="overflow-x-auto">

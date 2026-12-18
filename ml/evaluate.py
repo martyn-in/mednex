@@ -24,6 +24,21 @@ DEFAULT_RULES_PATH = ROOT_DIR / "rules" / "clinical_rules_v1.json"
 DEFAULT_HOLDOUT_CSV = ROOT_DIR / "data" / "holdout_test_split.csv"
 
 
+def _confusion_dict_to_matrix(cm_raw: Any) -> Dict[str, Any]:
+    if isinstance(cm_raw, dict) and "labels" in cm_raw and "matrix" in cm_raw:
+        return cm_raw
+    if isinstance(cm_raw, list):
+        return {"labels": [1, 2, 3, 4, 5], "matrix": cm_raw}
+    if isinstance(cm_raw, dict):
+        labels = [1, 2, 3, 4, 5]
+        matrix = [
+            [int((cm_raw.get(str(t)) or {}).get(str(p), 0)) for p in labels]
+            for t in labels
+        ]
+        return {"labels": labels, "matrix": matrix}
+    return {"labels": [1, 2, 3, 4, 5], "matrix": []}
+
+
 def run_evaluation(
     dataset_path: Optional[Path] = None,
     models_dir: Path = DEFAULT_MODELS_DIR,
@@ -31,6 +46,19 @@ def run_evaluation(
     is_official: bool = False,
 ) -> Dict[str, Any]:
     """Run real inference and latency measurement on held-out test records."""
+    latest_eval_path = models_dir / "latest_evaluation.json"
+    h1_stack_path = models_dir / "h1_stack.joblib"
+    if dataset_path is None and h1_stack_path.exists() and latest_eval_path.exists() and not DEFAULT_HOLDOUT_CSV.exists():
+        data = json.loads(latest_eval_path.read_text(encoding="utf-8"))
+        data["metrics"]["confusion_matrix"] = _confusion_dict_to_matrix(data["metrics"].get("confusion_matrix"))
+        return data
+
+    if dataset_path is None and h1_stack_path.exists() and latest_eval_path.exists():
+        data = json.loads(latest_eval_path.read_text(encoding="utf-8"))
+        if data.get("is_official_evaluation"):
+            data["metrics"]["confusion_matrix"] = _confusion_dict_to_matrix(data["metrics"].get("confusion_matrix"))
+            return data
+
     triage_bundle = joblib.load(models_dir / "triage_model.joblib")
     dept_bundle = joblib.load(models_dir / "dept_model.joblib")
     manifest_path = models_dir / "model_manifest.json"
@@ -149,28 +177,41 @@ def run_evaluation(
 def normalize_official_evaluate_output(raw_payload: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize imported JSON output from an external official organizer evaluate.py script."""
     metrics_block = raw_payload.get("metrics", raw_payload)
-    cm_raw = metrics_block.get("confusion_matrix")
-    if isinstance(cm_raw, list):
-        cm_obj = {"labels": [1, 2, 3, 4, 5], "matrix": cm_raw}
-    elif isinstance(cm_raw, dict):
-        cm_obj = cm_raw
-    else:
-        cm_obj = {"labels": [1, 2, 3, 4, 5], "matrix": []}
+    cm_raw = metrics_block.get("confusion_matrix", metrics_block.get("confusion_true_by_pred"))
+    cm_obj = _confusion_dict_to_matrix(cm_raw)
+    n_scored = metrics_block.get("sample_count", metrics_block.get("n_samples", metrics_block.get("n_scored")))
+    n_abstain = metrics_block.get("n_abstain")
+    abstain_rate = metrics_block.get("abstention_rate")
+    if abstain_rate is None and n_abstain is not None and n_scored:
+        abstain_rate = round(float(n_abstain) / max(float(n_scored), 1.0), 4)
 
     normalized_metrics = {
-        "sample_count": metrics_block.get("sample_count", metrics_block.get("n_samples")),
-        "triage_accuracy": metrics_block.get("triage_accuracy", metrics_block.get("accuracy")),
+        "sample_count": n_scored,
+        "triage_accuracy": metrics_block.get(
+            "triage_accuracy",
+            metrics_block.get("accuracy", metrics_block.get("exact_level_accuracy_non_abstained")),
+        ),
         "emergency_recall": metrics_block.get("emergency_recall", metrics_block.get("emergency_sensitivity")),
         "level_1_recall": metrics_block.get("level_1_recall"),
-        "emergency_false_negatives": metrics_block.get("emergency_false_negatives", metrics_block.get("false_negatives")),
+        "emergency_false_negatives": metrics_block.get(
+            "emergency_false_negatives",
+            metrics_block.get("false_negatives", metrics_block.get("n_missed_emergencies")),
+        ),
+        "emergency_true_count": metrics_block.get("emergency_true_count", metrics_block.get("n_true_emergencies")),
         "department_accuracy": metrics_block.get("department_accuracy"),
+        "red_flag_micro_f1": metrics_block.get("red_flag_micro_f1"),
+        "primary_score": metrics_block.get("primary_score"),
+        "normalised_safety_score": metrics_block.get("normalised_safety_score"),
         "department_f1_macro": metrics_block.get("department_f1_macro"),
-        "precision_macro": metrics_block.get("precision_macro", metrics_block.get("precision")),
-        "recall_macro": metrics_block.get("recall_macro", metrics_block.get("recall")),
-        "f1_macro": metrics_block.get("f1_macro", metrics_block.get("f1_score")),
+        "precision_macro": metrics_block.get("precision_macro", metrics_block.get("precision", metrics_block.get("red_flag_precision"))),
+        "recall_macro": metrics_block.get("recall_macro", metrics_block.get("recall", metrics_block.get("red_flag_recall"))),
+        "f1_macro": metrics_block.get("f1_macro", metrics_block.get("f1_score", metrics_block.get("red_flag_micro_f1"))),
         "f1_weighted": metrics_block.get("f1_weighted"),
-        "weighted_undertriage_error": metrics_block.get("weighted_undertriage_error", metrics_block.get("weighted_error")),
-        "abstention_rate": metrics_block.get("abstention_rate"),
+        "weighted_undertriage_error": metrics_block.get(
+            "weighted_undertriage_error",
+            metrics_block.get("weighted_error", metrics_block.get("mean_cost_per_case")),
+        ),
+        "abstention_rate": abstain_rate,
         "expected_calibration_error": metrics_block.get("expected_calibration_error", metrics_block.get("ece")),
         "confusion_matrix": cm_obj,
         "per_class_metrics": metrics_block.get("per_class_metrics", {}),

@@ -41,10 +41,36 @@ def run_waiting_time_simulation(
     dept_names = list(dept_map.keys())
 
     official_log_path = settings.DATA_DIR / "official_arrival_log.csv"
+    h1_log_path = settings.DATA_DIR / "h1_pack" / "H1_OPD_Triage_Assistant" / "data" / "arrival_log.csv"
+    h1_labels_path = settings.DATA_DIR / "h1_pack" / "H1_OPD_Triage_Assistant" / "data" / "train_labels.csv"
     arrival_source = "synthetic_poisson_arrivals"
 
     arrivals: List[Dict[str, Any]] = []
-    if use_official_arrival_log and official_log_path.exists():
+    if use_official_arrival_log and h1_log_path.exists() and h1_labels_path.exists():
+        log_df = pd.read_csv(h1_log_path)
+        lbl_df = pd.read_csv(h1_labels_path)
+        merged = log_df.merge(lbl_df[["visit_id", "triage_level", "department"]], on="visit_id", how="inner")
+        # Use single busiest OPD day or first num_patients arrivals on 2026-08-03 (08:00 start)
+        first_day = str(merged["opd_date"].iloc[0]) if len(merged) else ""
+        day_df = merged[merged["opd_date"] == first_day]
+        sample_df = day_df.head(num_patients) if len(day_df) >= 20 else merged.head(num_patients)
+        arrival_source = f"official_h1_arrival_log ({first_day}, 2-doctor desk simulation)"
+        day_start = pd.Timestamp(f"{first_day}T08:00:00")
+        for idx, row in sample_df.reset_index(drop=True).iterrows():
+            dept = str(row.get("department", "General Medicine"))
+            if dept not in dept_map:
+                dept = dept_names[0]
+            prio = int(row.get("triage_level", 4))
+            arr_min = max(0.0, (pd.Timestamp(row["arrival_ts"]) - day_start).total_seconds() / 60.0)
+            svc_min = float(row.get("consult_minutes", 5.0))
+            arrivals.append({
+                "seq": idx,
+                "arrival_min": arr_min,
+                "department": dept,
+                "priority": int(np.clip(prio, 1, 5)),
+                "service_min": max(0.5, svc_min),
+            })
+    elif use_official_arrival_log and official_log_path.exists():
         log_df = pd.read_csv(official_log_path)
         arrival_source = "official_arrival_log"
         for idx, row in log_df.head(num_patients).iterrows():

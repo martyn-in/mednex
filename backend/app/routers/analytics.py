@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.app.auth import get_optional_user, is_doctor_authorized_for_department, require_roles
+from backend.app.auth import get_optional_user, require_roles
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.models import (
@@ -37,25 +37,16 @@ def get_dashboard(
 ):
     is_authenticated = user is not None
     now = datetime.now(timezone.utc)
-    patients_query = db.query(Patient)
-    if user and user.is_demo_account:
-        patients_query = patients_query.filter(Patient.is_synthetic == True)
-    all_patients = patients_query.all()
-    patient_by_id = {p.id: p for p in all_patients}
-    allowed_pids = set(patient_by_id.keys())
-
-    patients_total = len(all_patients)
-    queues = [q for q in db.query(QueueEntry).all() if q.patient_id in allowed_pids]
-    assessments = [a for a in db.query(TriageAssessment).all() if a.patient_id in allowed_pids]
+    patients_total = db.query(Patient).count()
+    queues = db.query(QueueEntry).all()
+    assessments = db.query(TriageAssessment).all()
     departments = db.query(Department).order_by(Department.name).all()
-    unack_alerts = [
-        al
-        for al in db.query(EscalationAlert)
+    unack_alerts = (
+        db.query(EscalationAlert)
         .filter(EscalationAlert.acknowledged == False)
         .order_by(desc(EscalationAlert.id))
         .all()
-        if al.patient_id in allowed_pids
-    ]
+    )
     recent_logs = db.query(AuditLog).order_by(desc(AuditLog.id)).limit(12).all()
 
     waiting_count = sum(1 for q in queues if q.status == "waiting")
@@ -103,12 +94,9 @@ def get_dashboard(
             prio_counts[key] = prio_counts.get(key, 0) + 1
     priority_dist = [{"priority": k, "count": v} for k, v in prio_counts.items()]
 
-    # Live queue preview (top 8 active items; scoped to assigned departments if doctor)
+    # Live queue preview (top 8 active items)
+    patient_by_id = {p.id: p for p in db.query(Patient).all()}
     active_q = [q for q in queues if q.status != "completed"]
-    if user and user.role == "doctor":
-        active_q = [
-            q for q in active_q if is_doctor_authorized_for_department(user, q.confirmed_department or q.recommended_department)
-        ]
     active_q.sort(
         key=lambda q: (
             0 if q.status == "referred_emergency" else (1 if q.status == "awaiting_review" else 2),

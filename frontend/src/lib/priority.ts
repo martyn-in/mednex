@@ -49,10 +49,6 @@ export const STATUS_META: Record<string, { label: string; badgeClass: string }> 
     label: "Referred Immediate",
     badgeClass: "bg-red-100 text-red-900 border border-red-300 font-semibold",
   },
-  awaiting_triage: {
-    label: "Awaiting Vitals & Triage",
-    badgeClass: "bg-slate-100 text-slate-800 border border-slate-300 font-medium",
-  },
   awaiting_review: {
     label: "Awaiting Review",
     badgeClass: "bg-amber-50 text-amber-800 border border-amber-200 font-medium",

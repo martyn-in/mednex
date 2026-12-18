@@ -1,65 +1,57 @@
 {
-  "model_version": "mednex-v2.0.0",
-  "trained_at": "2026-12-08T13:27:55.003817+00:00",
-  "total_duration_seconds": 49.08,
-  "dataset_source": "synthetic_demo_30k",
-  "is_official_dataset": false,
-  "record_count": 30000,
-  "splits": {
-    "train_count": 18000,
-    "validation_calibration_count": 6000,
-    "holdout_test_count": 6000,
-    "holdout_test_path": "data/holdout_test_split.csv"
-  },
+  "model_version": "mednex-h1-v2.1.0",
+  "trained_at": "2026-12-18T06:38:29.248358+00:00",
+  "dataset_source": "official_h1_21455",
+  "is_official_dataset": true,
+  "selected_triage_algorithm": "MedNex Hybrid (Calibrated LogisticRegression + HistGradientBoosting + Primer Safety Layer)",
+  "selected_department_algorithm": "LogisticRegression + Primer Age/Emergency Routing",
   "departments": [
-    "Cardiology",
-    "ENT",
-    "Emergency Medicine",
+    "Emergency/Casualty",
     "General Medicine",
-    "Neurology",
-    "Orthopedics",
-    "Pediatrics",
-    "Pulmonology"
+    "Paediatrics",
+    "Obstetrics & Gynaecology",
+    "General Surgery",
+    "Orthopaedics",
+    "ENT",
+    "Ophthalmology",
+    "Dermatology",
+    "Psychiatry",
+    "Dental",
+    "Cardiology",
+    "Pulmonology/Chest & TB"
   ],
-  "triage_distribution": {
-    "1": 1540,
-    "2": 5088,
-    "3": 8911,
-    "4": 8831,
-    "5": 5630
-  },
-  "selected_triage_model": "random_forest",
-  "triage_candidate_comparison_validation": {
-    "logistic_regression": {
-      "train_seconds": 12.46,
-      "validation_weighted_undertriage_error": 0.7018,
-      "validation_emergency_recall": 0.9774,
-      "validation_emergency_false_negatives": 30,
-      "validation_accuracy": 0.4805,
-      "validation_f1_macro": 0.5214,
-      "validation_ece": 0.2191
-    },
-    "random_forest": {
-      "train_seconds": 5.24,
-      "validation_weighted_undertriage_error": 0.42,
-      "validation_emergency_recall": 0.957,
-      "validation_emergency_false_negatives": 57,
-      "validation_accuracy": 0.8535,
-      "validation_f1_macro": 0.8719,
-      "validation_ece": 0.0316
-    }
-  },
-  "selected_department_model": "logistic_regression",
-  "department_candidate_comparison_validation": {
-    "logistic_regression": {
-      "validation_accuracy": 0.9483,
-      "validation_f1_macro": 0.9503
-    },
-    "random_forest": {
-      "validation_accuracy": 0.945,
-      "validation_f1_macro": 0.9453
-    }
-  },
-  "optimization_objective": "Bayes minimum expected asymmetric cost (~20x emergency under-triage penalty)",
-  "calibration_method": "sigmoid (Platt scaling on held-out validation fold)"
+  "red_flag_codes": [
+    "RF_CHEST_PAIN_CARDIAC",
+    "RF_STROKE_SIGNS",
+    "RF_RESP_DISTRESS",
+    "RF_ALTERED_SENSORIUM",
+    "RF_SEIZURE",
+    "RF_SEVERE_BLEEDING",
+    "RF_PREGNANCY_BLEEDING",
+    "RF_ECLAMPSIA_SIGNS",
+    "RF_REDUCED_FETAL_MOVEMENT",
+    "RF_POISONING",
+    "RF_SNAKEBITE",
+    "RF_SCORPION_STING",
+    "RF_SEVERE_DEHYDRATION",
+    "RF_HIGH_FEVER_INFANT",
+    "RF_CHILD_DANGER_SIGNS",
+    "RF_SEPSIS_SIGNS",
+    "RF_MENINGITIS_SIGNS",
+    "RF_DENGUE_WARNING",
+    "RF_SUICIDAL",
+    "RF_ACUTE_PSYCHOSIS_AGITATION",
+    "RF_TRAUMA_MAJOR",
+    "RF_ANAPHYLAXIS",
+    "RF_DKA_SIGNS",
+    "RF_HYPOGLYCAEMIA",
+    "RF_HEAT_STROKE",
+    "RF_ACUTE_ABDOMEN",
+    "RF_THUNDERCLAP_HEADACHE",
+    "RF_TESTICULAR_TORSION",
+    "RF_EYE_EMERGENCY",
+    "RF_BURNS_MAJOR"
+  ],
+  "official_holdout_primary_score": 0.869286,
+  "official_holdout_emergency_recall": 0.947368
 }

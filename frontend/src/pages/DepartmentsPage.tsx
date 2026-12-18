@@ -44,9 +44,6 @@ export const DepartmentsPage: React.FC = () => {
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
-  const isAdmin = session?.role === "admin";
-  const isDoctor = session?.role === "doctor";
-  const doctorDepts = session?.assigned_departments || [];
 
   const loadDepts = useCallback(async () => {
     try {
@@ -150,16 +147,14 @@ export const DepartmentsPage: React.FC = () => {
             Explore distinct medical service types inside the hospital concourse alongside live database queues.
           </p>
         </div>
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setNewOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 backdrop-blur-xl px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
-          >
-            <Plus className="h-4 w-4 text-[#075E63]" aria-hidden="true" />
-            <span>Add Department</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setNewOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/75 backdrop-blur-xl px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
+        >
+          <Plus className="h-4 w-4 text-[#075E63]" aria-hidden="true" />
+          <span>Add Department</span>
+        </button>
       </div>
 
       {/* Category Type Selector Pills */}
@@ -330,18 +325,11 @@ export const DepartmentsPage: React.FC = () => {
                   <span className="h-10 w-10 rounded-xl bg-white/85 border border-white flex items-center justify-center shadow-xs">
                     {profile.renderIcon()}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    {isDoctor && doctorDepts.includes(dept.name) && (
-                      <span className="rounded-full bg-[#075E63] text-white px-2.5 py-0.5 text-[10px] font-semibold">
-                        Assigned
-                      </span>
-                    )}
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${profile.accentBadgeCls}`}
-                    >
-                      {dept.code}
-                    </span>
-                  </div>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${profile.accentBadgeCls}`}
+                  >
+                    {dept.code}
+                  </span>
                 </div>
 
                 <div>
@@ -375,24 +363,18 @@ export const DepartmentsPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
-                  {isAdmin ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingDept(dept);
-                        setEditDoctors(dept.active_doctors);
-                        setEditConsultMin(dept.avg_consult_minutes);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#425864] hover:text-[#091C26]"
-                    >
-                      <Settings2 className="h-3 w-3" aria-hidden="true" />
-                      <span>Staffing</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-[#425864] font-medium">
-                      {dept.active_doctors} doctors
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDept(dept);
+                      setEditDoctors(dept.active_doctors);
+                      setEditConsultMin(dept.avg_consult_minutes);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#425864] hover:text-[#091C26]"
+                  >
+                    <Settings2 className="h-3 w-3" aria-hidden="true" />
+                    <span>Staffing</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => navigate(`/workspace/queue?department=${encodeURIComponent(dept.name)}`)}

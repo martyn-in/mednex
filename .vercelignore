@@ -9,11 +9,13 @@ __pycache__
 frontend
 tests
 docs
+submission
+data/h1_pack
 data/*.db
 data/*.db-*
 data/*.sqlite*
 data/*.csv
-models/*.joblib
-models/latest_evaluation.json
+models/triage_model.joblib
+models/dept_model.joblib
 *.log
 .DS_Store

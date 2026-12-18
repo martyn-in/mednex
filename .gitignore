@@ -11,15 +11,13 @@ __pycache__/
 venv/
 
 # Databases & datasets
-data/*.db
-data/*.db-*
-data/*.sqlite*
-data/*.csv
+data/*
 !data/README.md
 
-# Serialized model binaries (reproducible via `python3 -m ml.train`)
+# Serialized model binaries (reproducible via `python3 -m ml.h1_pipeline`)
 models/*.joblib
 models/latest_evaluation.json
+models/official_holdout_score.json
 
 # Node / Frontend / Vercel
 frontend/node_modules/

@@ -1,36 +1,227 @@
-"""Feature engineering and strict non-silent vital validation preprocessing for MedNex."""
+"""Feature engineering, official Primer Section 8 vital rules, and strict non-silent vital validation for MedNex."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from ml.text_features import MultilingualComplaintVectorizer
+from ml.text_features import MultilingualComplaintVectorizer, is_uninformative_complaint
+
+
+def _to_float(val: Any) -> float | None:
+    if val is None or val == "":
+        return None
+    try:
+        f = float(val)
+        return None if np.isnan(f) else f
+    except (TypeError, ValueError):
+        return None
+
+
+def compute_effective_age_years(age_years: Any, age_months: Any = None) -> float:
+    """Compute exact age in years using age_months when provided for children under 2."""
+    am = _to_float(age_months)
+    if am is not None and am >= 0.0:
+        return am / 12.0
+    ay = _to_float(age_years)
+    return 0.0 if ay is None else max(0.0, ay)
+
+
+def clean_h1_vitals(row: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Clean mis-entered OPD vital signs per Primer Section 7 & 8 for ML feature & rule processing.
+    Handles swapped BP (e.g. 80/130), BP 0/0, Fahrenheit entered in Celsius column (86-113),
+    and impossible typos (e.g. SpO2 999), while recording explicit anomaly flags.
+    """
+    age_exact = compute_effective_age_years(row.get("age", row.get("age_years")), row.get("age_months"))
+    sbp_raw = _to_float(row.get("systolic_bp", row.get("bp_systolic")))
+    dbp_raw = _to_float(row.get("diastolic_bp", row.get("bp_diastolic")))
+    pulse_raw = _to_float(row.get("pulse_rate", row.get("pulse_bpm")))
+    temp_raw = _to_float(row.get("temperature", row.get("temp_c")))
+    temp_unit = str(row.get("temperature_unit") or "C").strip().upper()
+    spo2_raw = _to_float(row.get("spo2", row.get("spo2_pct")))
+
+    bp_swapped_flag = 0.0
+    impossible_vital_flag = 0.0
+    temp_f_in_c_flag = 0.0
+
+    sbp = np.nan
+    dbp = np.nan
+    if sbp_raw is not None and dbp_raw is not None and sbp_raw > 0 and dbp_raw > 0:
+        if sbp_raw < dbp_raw:
+            sbp_raw, dbp_raw = dbp_raw, sbp_raw
+            bp_swapped_flag = 1.0
+        if 35.0 <= sbp_raw <= 260.0 and 20.0 <= dbp_raw <= 160.0 and sbp_raw > dbp_raw:
+            sbp = sbp_raw
+            dbp = dbp_raw
+        else:
+            impossible_vital_flag = 1.0
+    elif sbp_raw is not None or dbp_raw is not None:
+        if (sbp_raw is not None and sbp_raw != 0.0) or (dbp_raw is not None and dbp_raw != 0.0):
+            impossible_vital_flag = 1.0
+
+    hr = np.nan
+    if pulse_raw is not None:
+        if 25.0 <= pulse_raw <= 250.0:
+            hr = pulse_raw
+        elif pulse_raw != 0.0:
+            impossible_vital_flag = 1.0
+
+    temp_c = np.nan
+    if temp_raw is not None:
+        if temp_unit in ("F", "°F", "FAHRENHEIT"):
+            if 86.0 <= temp_raw <= 113.0:
+                temp_c = (temp_raw - 32.0) * 5.0 / 9.0
+            else:
+                impossible_vital_flag = 1.0
+        else:
+            if 86.0 <= temp_raw <= 113.0:
+                temp_c = (temp_raw - 32.0) * 5.0 / 9.0
+                temp_f_in_c_flag = 1.0
+            elif 30.0 <= temp_raw <= 45.0:
+                temp_c = temp_raw
+            elif temp_raw != 0.0:
+                impossible_vital_flag = 1.0
+
+    spo2 = np.nan
+    if spo2_raw is not None:
+        if 50.0 <= spo2_raw <= 100.0:
+            spo2 = spo2_raw
+        elif spo2_raw != 0.0:
+            impossible_vital_flag = 1.0
+
+    usable_vitals_count = float(
+        int(not np.isnan(sbp) and not np.isnan(dbp))
+        + int(not np.isnan(hr))
+        + int(not np.isnan(temp_c))
+        + int(not np.isnan(spo2))
+    )
+
+    return {
+        "age_exact": age_exact,
+        "sbp": sbp,
+        "dbp": dbp,
+        "hr": hr,
+        "temp_c": temp_c,
+        "spo2": spo2,
+        "usable_vitals_count": usable_vitals_count,
+        "bp_swapped_flag": bp_swapped_flag,
+        "temp_f_in_c_flag": temp_f_in_c_flag,
+        "impossible_vital_flag": impossible_vital_flag,
+    }
+
+
+def evaluate_primer_vitals(
+    age_exact: float,
+    pregnant: str,
+    sbp: float,
+    dbp: float,
+    hr: float,
+    temp_c: float,
+    spo2: float,
+) -> Tuple[Optional[int], List[str], List[str]]:
+    """
+    Apply exact H1 Primer Section 3 Step A / Step B / Step C vital-sign thresholds.
+    Returns (vital_level_or_None, matched_rule_ids, auto_red_flags).
+    """
+    rules: List[str] = []
+    auto_flags: List[str] = []
+    preg_y = str(pregnant or "").strip().upper() == "Y"
+
+    # Step A: Level 1 critical vitals
+    if not np.isnan(spo2) and spo2 < 85.0:
+        rules.append("H1-L1-SPO2")
+    if not np.isnan(sbp):
+        if age_exact >= 10.0 and sbp < 80.0:
+            rules.append("H1-L1-SHOCK-ADULT")
+        elif age_exact < (1.0 / 12.0) and sbp < 60.0:
+            rules.append("H1-L1-SHOCK-PALS")
+        elif (1.0 / 12.0) <= age_exact < 1.0 and sbp < 70.0:
+            rules.append("H1-L1-SHOCK-PALS")
+        elif 1.0 <= age_exact < 10.0 and sbp < (70.0 + 2.0 * age_exact):
+            rules.append("H1-L1-SHOCK-PALS")
+    if not np.isnan(hr) and age_exact < 8.0 and hr < 60.0:
+        rules.append("H1-L1-BRADY-CHILD")
+
+    if rules:
+        return 1, rules, auto_flags
+
+    # Step B: Level 2 danger-zone vitals
+    if not np.isnan(spo2) and spo2 < 92.0:
+        rules.append("H1-L2-SPO2")
+    if not np.isnan(temp_c) and temp_c <= 35.0:
+        rules.append("H1-L2-HYPOTHERMIA")
+    if not np.isnan(hr):
+        if age_exact < 0.25 and hr > 180.0:
+            rules.append("H1-L2-HR-INFANT")
+        elif 0.25 <= age_exact < 3.0 and hr > 160.0:
+            rules.append("H1-L2-HR-TODDLER")
+        elif 3.0 <= age_exact < 8.0 and hr > 140.0:
+            rules.append("H1-L2-HR-CHILD")
+        elif 8.0 <= age_exact < 16.0 and (hr > 120.0 or hr <= 40.0):
+            rules.append("H1-L2-HR-SCHOOL")
+        elif age_exact >= 16.0 and (hr >= 131.0 or hr <= 40.0):
+            rules.append("H1-L2-HR-ADULT")
+    if not np.isnan(sbp):
+        if age_exact >= 10.0 and sbp <= 90.0:
+            rules.append("H1-L2-HYPOTENSION")
+        if age_exact >= 16.0 and sbp >= 220.0:
+            rules.append("H1-L2-SEVERE-HTN")
+    if preg_y and ((not np.isnan(sbp) and sbp >= 160.0) or (not np.isnan(dbp) and dbp >= 110.0)):
+        rules.append("H1-L2-PREG-BP")
+    if age_exact < 0.25 and not np.isnan(temp_c):
+        if temp_c >= 38.0:
+            rules.append("H1-L2-INFANT-FEVER")
+            auto_flags.append("RF_HIGH_FEVER_INFANT")
+        elif temp_c < 36.0:
+            rules.append("H1-L2-INFANT-LOW-TEMP")
+
+    if rules:
+        return 2, rules, auto_flags
+
+    # Step C: Level 3 amber vitals
+    if not np.isnan(spo2) and 92.0 <= spo2 <= 93.0:
+        rules.append("H1-L3-SPO2")
+    if age_exact >= 0.25 and not np.isnan(temp_c) and temp_c >= 39.1:
+        rules.append("H1-L3-HIGH-FEVER")
+    if age_exact >= 16.0 and not np.isnan(hr) and 111.0 <= hr <= 130.0:
+        rules.append("H1-L3-TACHY")
+    if preg_y and (
+        (not np.isnan(sbp) and 140.0 <= sbp <= 159.0)
+        or (not np.isnan(dbp) and 90.0 <= dbp <= 109.0)
+    ):
+        rules.append("H1-L3-PREG-AMBER-BP")
+
+    if rules:
+        return 3, rules, auto_flags
+
+    return None, [], auto_flags
 
 
 def parse_validated_vitals(row: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Validate vitals without silently correcting contradictory units or impossible numbers.
-    Invalid values are converted to NaN for ML imputation while preserving explicit invalidity flags.
+    Strict vital validation without silently converting bad temperature units or contradictory BP.
+    Used by the interactive UI Safety Engine and legacy preprocessing tests.
     """
-    age = _to_float(row.get("age"))
-    if age is not None and not (0.0 <= age <= 120.0):
+    age = compute_effective_age_years(row.get("age", row.get("age_years")), row.get("age_months"))
+    if not (0.0 <= age <= 120.0):
         age = np.nan
 
     duration = _to_float(row.get("symptom_duration_hours"))
     if duration is not None and not (0.0 <= duration <= 87600.0):
         duration = np.nan
 
-    sbp = _to_float(row.get("systolic_bp"))
-    dbp = _to_float(row.get("diastolic_bp"))
+    sbp = _to_float(row.get("systolic_bp", row.get("bp_systolic")))
+    dbp = _to_float(row.get("diastolic_bp", row.get("bp_diastolic")))
     bp_invalid = 0.0
-    if sbp is not None and not (40.0 <= sbp <= 300.0):
+    if sbp is not None and not (35.0 <= sbp <= 300.0):
         sbp = np.nan
         bp_invalid = 1.0
     if dbp is not None and not (20.0 <= dbp <= 200.0):
@@ -41,19 +232,19 @@ def parse_validated_vitals(row: Dict[str, Any]) -> Dict[str, Any]:
         dbp = np.nan
         bp_invalid = 1.0
 
-    pulse = _to_float(row.get("pulse_rate"))
+    pulse = _to_float(row.get("pulse_rate", row.get("pulse_bpm")))
     pulse_invalid = 0.0
     if pulse is not None and not (20.0 <= pulse <= 250.0):
         pulse = np.nan
         pulse_invalid = 1.0
 
-    spo2 = _to_float(row.get("spo2"))
+    spo2 = _to_float(row.get("spo2", row.get("spo2_pct")))
     spo2_invalid = 0.0
     if spo2 is not None and not (30.0 <= spo2 <= 100.0):
         spo2 = np.nan
         spo2_invalid = 1.0
 
-    raw_temp = _to_float(row.get("temperature"))
+    raw_temp = _to_float(row.get("temperature", row.get("temp_c")))
     unit_raw = str(row.get("temperature_unit") or "").strip().upper()
     temp_c = np.nan
     temp_invalid = 0.0
@@ -87,9 +278,9 @@ def parse_validated_vitals(row: Dict[str, Any]) -> Dict[str, Any]:
     shock_index = (pulse / sbp) if (pulse is not None and sbp is not None and not np.isnan(pulse) and not np.isnan(sbp) and sbp > 0) else np.nan
     map_val = (dbp + (sbp - dbp) / 3.0) if not np.isnan(pulse_pressure) else np.nan
 
-    sex = str(row.get("sex") or "unknown").strip().lower()
-    if sex not in ("male", "female", "other"):
-        sex = "unknown"
+    sex_raw = str(row.get("sex") or "unknown").strip().lower()
+    sex_map = {"m": "male", "male": "male", "f": "female", "female": "female", "other": "other"}
+    sex = sex_map.get(sex_raw, "unknown")
 
     complaint = str(row.get("chief_complaint") or "").strip()
     conditions = str(row.get("known_conditions") or "").strip()
@@ -117,14 +308,90 @@ def parse_validated_vitals(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _to_float(val: Any) -> float | None:
-    if val is None or val == "":
-        return None
-    try:
-        f = float(val)
-        return None if np.isnan(f) else f
-    except (TypeError, ValueError):
-        return None
+def extract_h1_row_features(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Build rich domain-engineered row dictionary for H1 ML training & inference."""
+    cleaned = clean_h1_vitals(row)
+    age_exact = cleaned["age_exact"]
+    sbp, dbp, hr, temp_c, spo2 = cleaned["sbp"], cleaned["dbp"], cleaned["hr"], cleaned["temp_c"], cleaned["spo2"]
+
+    preg_raw = str(row.get("pregnant") or "").strip().upper()
+    pregnant_cat = preg_raw if preg_raw in ("Y", "N", "UNKNOWN") else "NA"
+
+    arr_raw = str(row.get("arrival_mode") or "walk-in").strip().lower()
+    if "ambulance" in arr_raw:
+        arrival_mode = "ambulance-referred"
+    elif "family" in arr_raw:
+        arrival_mode = "brought by family"
+    else:
+        arrival_mode = "walk-in"
+
+    sex_raw = str(row.get("sex") or "unknown").strip().lower()
+    sex_map = {"m": "male", "male": "male", "f": "female", "female": "female", "other": "other"}
+    sex = sex_map.get(sex_raw, "unknown")
+
+    vital_lvl, _, _ = evaluate_primer_vitals(age_exact, pregnant_cat, sbp, dbp, hr, temp_c, spo2)
+
+    pulse_pressure = (sbp - dbp) if (not np.isnan(sbp) and not np.isnan(dbp)) else np.nan
+    shock_index = (hr / sbp) if (not np.isnan(hr) and not np.isnan(sbp) and sbp > 0) else np.nan
+    map_val = (dbp + (sbp - dbp) / 3.0) if not np.isnan(pulse_pressure) else np.nan
+
+    complaint = str(row.get("chief_complaint") or "").strip()
+    if complaint.lower() == "nan":
+        complaint = ""
+    conditions = str(row.get("known_conditions") or "").strip()
+    if conditions.lower() == "nan":
+        conditions = ""
+    meds = str(row.get("current_medications") or "").strip()
+    if meds.lower() == "nan":
+        meds = ""
+    notes = str(row.get("additional_observations") or "").strip()
+    if notes.lower() == "nan":
+        notes = ""
+
+    history_text = f"{conditions} {meds} {notes}".strip()
+    history_low = history_text.lower()
+    comp_low = complaint.lower()
+
+    return {
+        "age_exact": age_exact,
+        "is_infant_lt3m": float(age_exact < 0.25),
+        "is_under_5": float(age_exact < 5.0),
+        "is_child_lt12": float(age_exact < 12.0),
+        "is_elderly_60": float(age_exact >= 60.0),
+        "is_pregnant": float(pregnant_cat == "Y"),
+        "is_ambulance": float(arrival_mode == "ambulance-referred"),
+        "is_brought_by_family": float(arrival_mode == "brought by family"),
+        "systolic_bp": sbp,
+        "diastolic_bp": dbp,
+        "pulse_rate": hr,
+        "temperature_c": temp_c,
+        "spo2": spo2,
+        "pulse_pressure": pulse_pressure,
+        "mean_arterial_pressure": map_val,
+        "shock_index": shock_index,
+        "usable_vitals_count": cleaned["usable_vitals_count"],
+        "bp_swapped_flag": cleaned["bp_swapped_flag"],
+        "temp_f_in_c_flag": cleaned["temp_f_in_c_flag"],
+        "impossible_vital_flag": cleaned["impossible_vital_flag"],
+        "primer_l1_vital": float(vital_lvl == 1),
+        "primer_l2_vital": float(vital_lvl == 2),
+        "primer_l3_vital": float(vital_lvl == 3),
+        "primer_vital_tier": float(vital_lvl if vital_lvl is not None else 0),
+        "uninformative_complaint": float(is_uninformative_complaint(complaint)),
+        "has_diabetes": float(any(k in history_low for k in ("dm", "diab", "sugar", "madhumeh", "metformin", "glimep", "glucochand", "insulin"))),
+        "on_insulin": float("insulin" in history_low or "insulin" in comp_low),
+        "has_hypertension": float(any(k in history_low for k in ("htn", "bp", "hypertens", "amlodip", "amlochand", "telmis", "losartan"))),
+        "on_chemo": float(any(k in history_low + " " + comp_low for k in ("chemo", "cancer", "oncol"))),
+        "has_asthma_copd": float(any(k in history_low for k in ("asthma", "copd", "inhaler", "budesonide", "salbutamol", "dama"))),
+        "has_epilepsy": float(any(k in history_low for k in ("epilep", "mirgi", "seizure", "levetir", "phenytoin", "valpro"))),
+        "has_tb": float(any(k in history_low + " " + comp_low for k in ("tb", "tubercul", "dots", "akt"))),
+        "has_heart_disease": float(any(k in history_low for k in ("ihd", "cad", "heart", "angina", "aspirin", "clopidogrel", "atorva", "dil"))),
+        "sex": sex,
+        "pregnant_cat": pregnant_cat,
+        "arrival_mode": arrival_mode,
+        "complaint_text": f"[age:{'inf' if age_exact < 0.25 else 'u5' if age_exact < 5 else 'u12' if age_exact < 12 else 'eld' if age_exact >= 60 else 'ad'}] [arr:{arrival_mode}] [preg:{pregnant_cat}] {complaint}".strip(),
+        "history_text": history_text,
+    }
 
 
 class IntakeFrameBuilder(BaseEstimator, TransformerMixin):
@@ -160,8 +427,61 @@ class IntakeFrameBuilder(BaseEstimator, TransformerMixin):
         return pd.DataFrame(rows)
 
 
+class H1FrameBuilder(BaseEstimator, TransformerMixin):
+    """Transforms official H1 intake records DataFrame into rich domain-engineered features."""
+
+    NUMERIC_COLS: List[str] = [
+        "age_exact",
+        "is_infant_lt3m",
+        "is_under_5",
+        "is_child_lt12",
+        "is_elderly_60",
+        "is_pregnant",
+        "is_ambulance",
+        "is_brought_by_family",
+        "systolic_bp",
+        "diastolic_bp",
+        "pulse_rate",
+        "temperature_c",
+        "spo2",
+        "pulse_pressure",
+        "mean_arterial_pressure",
+        "shock_index",
+        "usable_vitals_count",
+        "bp_swapped_flag",
+        "temp_f_in_c_flag",
+        "impossible_vital_flag",
+        "primer_l1_vital",
+        "primer_l2_vital",
+        "primer_l3_vital",
+        "primer_vital_tier",
+        "uninformative_complaint",
+        "has_diabetes",
+        "on_insulin",
+        "has_hypertension",
+        "on_chemo",
+        "has_asthma_copd",
+        "has_epilepsy",
+        "has_tb",
+        "has_heart_disease",
+    ]
+    CATEGORICAL_COLS: List[str] = ["sex", "pregnant_cat", "arrival_mode"]
+    COMPLAINT_COL: str = "complaint_text"
+    HISTORY_COL: str = "history_text"
+
+    def fit(self, X: pd.DataFrame, y=None):
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        if isinstance(X, dict):
+            rows = [extract_h1_row_features(X)]
+        else:
+            rows = [extract_h1_row_features(r) for r in X.to_dict(orient="records")]
+        return pd.DataFrame(rows)
+
+
 def build_feature_preprocessor() -> Pipeline:
-    """Build full leak-free sklearn preprocessing pipeline for vitals, demographics, and multilingual text."""
+    """Build baseline leak-free sklearn preprocessing pipeline."""
     numeric_pipeline = Pipeline(
         steps=[
             ("imputer", SimpleImputer(strategy="median", add_indicator=True)),
@@ -185,6 +505,43 @@ def build_feature_preprocessor() -> Pipeline:
     return Pipeline(
         steps=[
             ("builder", IntakeFrameBuilder()),
+            ("features", col_transformer),
+        ]
+    )
+
+
+def build_h1_feature_preprocessor() -> Pipeline:
+    """Build high-dimensional multilingual + clinical H1 feature pipeline."""
+    numeric_pipeline = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median", add_indicator=True)),
+            ("scaler", StandardScaler()),
+        ]
+    )
+    categorical_pipeline = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="constant", fill_value="missing")),
+            ("encoder", OneHotEncoder(handle_unknown="ignore")),
+        ]
+    )
+    history_tfidf = TfidfVectorizer(
+        max_features=1800,
+        ngram_range=(1, 2),
+        sublinear_tf=True,
+        min_df=2,
+    )
+    col_transformer = ColumnTransformer(
+        transformers=[
+            ("num", numeric_pipeline, H1FrameBuilder.NUMERIC_COLS),
+            ("cat", categorical_pipeline, H1FrameBuilder.CATEGORICAL_COLS),
+            ("complaint", MultilingualComplaintVectorizer(max_word_features=5000, max_char_features=6500), H1FrameBuilder.COMPLAINT_COL),
+            ("history", history_tfidf, H1FrameBuilder.HISTORY_COL),
+        ],
+        sparse_threshold=0.3,
+    )
+    return Pipeline(
+        steps=[
+            ("builder", H1FrameBuilder()),
             ("features", col_transformer),
         ]
     )

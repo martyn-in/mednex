@@ -70,8 +70,6 @@ export const QueuePanel: React.FC<{
   const [drawerData, setDrawerData] = useState<PatientDrawerPayload | null>(null);
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
-  const isClinicalRole = session?.role === "nurse" || session?.role === "doctor";
-  const isDoctor = session?.role === "doctor";
 
   useEffect(() => {
     setDeptFilter(initialDeptFilter || "All");
@@ -159,15 +157,11 @@ export const QueuePanel: React.FC<{
       setAuthModalOpen(true);
       return;
     }
-    if (!isClinicalRole) {
-      notify("info", "Clinical chart restricted", "Detailed clinical charts are restricted to Nurse and Doctor roles.");
-      return;
-    }
     try {
       const res = await api.get<PatientDrawerPayload>(`/api/patients/${patientId}`);
       setDrawerData(res);
-    } catch (err) {
-      notify("error", "Unable to load patient details", err instanceof ApiError ? err.message : undefined);
+    } catch {
+      notify("error", "Unable to load patient details");
     }
   };
 
@@ -191,7 +185,7 @@ export const QueuePanel: React.FC<{
         </button>
       </div>
 
-      {data && isClinicalRole && data.unacknowledged_alerts.length > 0 && (
+      {data && data.unacknowledged_alerts.length > 0 && (
         <div role="alert" className="rounded-2xl border border-red-300 bg-red-50/95 p-4 space-y-2.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-red-950">
             <BellRing className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />
@@ -336,17 +330,11 @@ export const QueuePanel: React.FC<{
                         </p>
                       </td>
                       <td className="px-4 py-3.5">
-                        {item.status === "awaiting_triage" ? (
-                          <span className="inline-flex items-center rounded-full border border-[#D5DFE5] bg-slate-100 px-2.5 py-1 text-xs font-medium text-[#425864]">
-                            Pending Nurse Intake
-                          </span>
-                        ) : (
-                          <PriorityBadge
-                            level={item.confirmed_priority ?? item.preliminary_priority}
-                            isPreliminary={item.confirmed_priority === null}
-                            abstained={item.abstained && item.confirmed_priority === null}
-                          />
-                        )}
+                        <PriorityBadge
+                          level={item.confirmed_priority ?? item.preliminary_priority}
+                          isPreliminary={item.confirmed_priority === null}
+                          abstained={item.abstained && item.confirmed_priority === null}
+                        />
                       </td>
                       <td className="px-4 py-3.5 text-xs font-semibold text-[#091C26]">{item.effective_department}</td>
                       <td className="px-4 py-3.5">
@@ -354,40 +342,34 @@ export const QueuePanel: React.FC<{
                       </td>
                       <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
-                          {isClinicalRole ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onInspectAssessment(item.patient_id)}
-                                className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63]"
-                              >
-                                <Stethoscope className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-                                <span>{item.status === "awaiting_triage" ? "Triage" : "Assess"}</span>
-                              </button>
+                          <button
+                            type="button"
+                            onClick={() => onInspectAssessment(item.patient_id)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63]"
+                          >
+                            <Stethoscope className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                            <span>Assess</span>
+                          </button>
 
-                              {isDoctor && item.status === "waiting" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleStatusChange(item.id, "under_consultation")}
-                                  className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
-                                >
-                                  <Play className="h-3 w-3" aria-hidden="true" />
-                                  <span>Consult</span>
-                                </button>
-                              )}
-                              {isDoctor && item.status === "under_consultation" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleStatusChange(item.id, "completed")}
-                                  className="inline-flex items-center gap-1 rounded-full bg-[#075E63] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#091C26]"
-                                >
-                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Complete</span>
-                                </button>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-[11px] font-medium text-[#425864]">View Only</span>
+                          {item.status === "waiting" && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(item.id, "under_consultation")}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
+                            >
+                              <Play className="h-3 w-3" aria-hidden="true" />
+                              <span>Consult</span>
+                            </button>
+                          )}
+                          {item.status === "under_consultation" && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(item.id, "completed")}
+                              className="inline-flex items-center gap-1 rounded-full bg-[#075E63] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#091C26]"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Complete</span>
+                            </button>
                           )}
                         </div>
                       </td>
@@ -416,41 +398,33 @@ export const QueuePanel: React.FC<{
                       {item.token_number} · {item.patient_code}
                     </p>
                   </div>
-                  {item.status === "awaiting_triage" ? (
-                    <span className="inline-flex items-center rounded-full border border-[#D5DFE5] bg-slate-100 px-2.5 py-1 text-xs font-medium text-[#425864]">
-                      Pending Triage
-                    </span>
-                  ) : (
-                    <PriorityBadge
-                      level={item.confirmed_priority ?? item.preliminary_priority}
-                      isPreliminary={item.confirmed_priority === null}
-                      abstained={item.abstained && item.confirmed_priority === null}
-                    />
-                  )}
+                  <PriorityBadge
+                    level={item.confirmed_priority ?? item.preliminary_priority}
+                    isPreliminary={item.confirmed_priority === null}
+                    abstained={item.abstained && item.confirmed_priority === null}
+                  />
                 </div>
                 <p className="text-xs text-[#425864]">{item.chief_complaint}</p>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#091C26]">{item.effective_department}</span>
                   <QueueStatusBadge status={item.status} />
                 </div>
-                {isClinicalRole && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onInspectAssessment(item.patient_id)}
-                      className="flex-1 rounded-full border border-[#D5DFE5] bg-white py-2 text-xs font-semibold text-[#091C26] min-h-[42px]"
-                    >
-                      Assess
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openDrawer(item.patient_id)}
-                      className="flex-1 rounded-full bg-[#091C26] text-white py-2 text-xs font-semibold min-h-[42px]"
-                    >
-                      Details
-                    </button>
-                  </div>
-                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onInspectAssessment(item.patient_id)}
+                    className="flex-1 rounded-full border border-[#D5DFE5] bg-white py-2 text-xs font-semibold text-[#091C26] min-h-[42px]"
+                  >
+                    Assess
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDrawer(item.patient_id)}
+                    className="flex-1 rounded-full bg-[#091C26] text-white py-2 text-xs font-semibold min-h-[42px]"
+                  >
+                    Details
+                  </button>
+                </div>
               </article>
             ))}
           </div>

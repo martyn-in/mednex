@@ -31,6 +31,7 @@ class ModelRegistry:
     """Lazy-cached loader for serialized Joblib triage & department pipelines."""
 
     def __init__(self):
+        self.h1_stack: Optional[Dict[str, Any]] = None
         self.triage_bundle: Optional[Dict[str, Any]] = None
         self.dept_bundle: Optional[Dict[str, Any]] = None
         self.manifest: Optional[Dict[str, Any]] = None
@@ -40,9 +41,14 @@ class ModelRegistry:
     def load(self, force: bool = False) -> None:
         if self.loaded and not force:
             return
+        h1_path = settings.MODELS_DIR / "h1_stack.joblib"
         triage_path = settings.MODELS_DIR / "triage_model.joblib"
         dept_path = settings.MODELS_DIR / "dept_model.joblib"
         manifest_path = settings.MODELS_DIR / "model_manifest.json"
+        if h1_path.exists():
+            self.h1_stack = joblib.load(h1_path)
+        else:
+            self.h1_stack = None
         if triage_path.exists() and dept_path.exists():
             self.triage_bundle = joblib.load(triage_path)
             self.dept_bundle = joblib.load(dept_path)
@@ -80,7 +86,65 @@ def run_triage_inference(intake: Dict[str, Any]) -> Dict[str, Any]:
     model_version = "untrained-demo-fallback"
     model_mode = "demo_heuristic_fallback"
 
-    if model_registry.triage_bundle and model_registry.dept_bundle and model_registry.cost_matrix is not None:
+    ml_detected_rf_codes: List[str] = []
+    if model_registry.h1_stack is not None:
+        from ml.h1_pipeline import _predict_raw_probabilities, _predict_triage_and_postprocess
+
+        stack = model_registry.h1_stack
+        row_df = pd.DataFrame([{
+            "visit_id": "LIVE",
+            "age_years": intake.get("age", 35),
+            "age_months": intake.get("age_months"),
+            "sex": intake.get("sex", "unknown"),
+            "pregnant": intake.get("pregnant", ""),
+            "arrival_mode": intake.get("arrival_mode", "walk-in"),
+            "bp_systolic": intake.get("systolic_bp"),
+            "bp_diastolic": intake.get("diastolic_bp"),
+            "pulse_bpm": intake.get("pulse_rate"),
+            "temp_c": (
+                (float(intake["temperature"]) - 32.0) * 5.0 / 9.0
+                if safety.validated_temp_c is None
+                and str(intake.get("temperature_unit") or "").upper() in ("F", "°F")
+                and intake.get("temperature") not in (None, "")
+                else safety.validated_temp_c
+            ),
+            "temperature_unit": "C",
+            "spo2_pct": intake.get("spo2"),
+            "chief_complaint": intake.get("chief_complaint", ""),
+            "known_conditions": intake.get("known_conditions", ""),
+            "current_medications": intake.get("current_medications", ""),
+            "additional_observations": intake.get("additional_observations", ""),
+        }])
+        raw_out = _predict_raw_probabilities(stack, row_df)
+        params = stack.get("best_params", {"abstain_thr": 0.60, "emerg_thr": 0.14, "cost_weight": 20.0})
+        post_df = _predict_triage_and_postprocess(
+            row_df,
+            raw_out["triage_probs"],
+            raw_out["dept_probs"],
+            raw_out["dept_classes"],
+            raw_out["rf_probs"],
+            raw_out["rf_classes"],
+            raw_out["assess_probs"],
+            stack.get("rf_thresholds", {}),
+            abstain_threshold=params["abstain_thr"],
+            emerg_prob_threshold=params["emerg_thr"],
+            cost_weight=params["cost_weight"],
+        )
+        probs = raw_out["triage_probs"][0]
+        classes = np.array([1, 2, 3, 4, 5], dtype=int)
+        pred_lvl_str = str(post_df["triage_level"].iloc[0])
+        ml_level = None if pred_lvl_str == "ABSTAIN" else int(pred_lvl_str)
+        ml_dept = str(post_df["department"].iloc[0]) or "General Medicine"
+        ml_rf_str = str(post_df["red_flags"].iloc[0] or "")
+        ml_detected_rf_codes = [c for c in ml_rf_str.split(";") if c]
+
+        prob_dist = {str(int(c)): round(float(p), 4) for c, p in zip(classes, probs)}
+        sorted_p = np.sort(probs)
+        calibrated_conf = round(float(sorted_p[-1]), 4)
+        prob_margin = float(sorted_p[-1] - sorted_p[-2]) if len(sorted_p) > 1 else float(sorted_p[-1])
+        model_version = str(stack.get("model_version", "mednex-h1-v2.1.0"))
+        model_mode = "official_dataset_trained"
+    elif model_registry.triage_bundle and model_registry.dept_bundle and model_registry.cost_matrix is not None:
         row_df = pd.DataFrame([{
             "age": intake.get("age"),
             "sex": intake.get("sex", "unknown"),
@@ -194,7 +258,7 @@ def run_triage_inference(intake: Dict[str, Any]) -> Dict[str, Any]:
         "ml_recommended_department": ml_dept,
         "calibrated_confidence": calibrated_conf,
         "probability_distribution": prob_dist,
-        "detected_red_flags": safety.detected_red_flags,
+        "detected_red_flags": list(dict.fromkeys(list(safety.detected_red_flags) + ml_detected_rf_codes)),
         "reasons": reasons,
         "missing_fields": safety.missing_fields,
         "invalid_fields": safety.invalid_fields,
@@ -272,31 +336,18 @@ def persist_triage_assessment(
     db.add(assessment)
     db.flush()
 
-    existing_queue = (
-        db.query(QueueEntry)
-        .filter(QueueEntry.patient_id == patient.id, QueueEntry.assessment_id.is_(None))
-        .order_by(QueueEntry.id.desc())
-        .first()
+    queue_entry = QueueEntry(
+        patient_id=patient.id,
+        assessment_id=assessment.id,
+        token_number=next_token_number(db),
+        confirmed_priority=None,
+        preliminary_priority=result["preliminary_triage_level"],
+        recommended_department=result["recommended_department"] or "General Medicine",
+        confirmed_department=None,
+        status="awaiting_review",
+        arrival_time=arrival_time or datetime.now(timezone.utc),
     )
-    if existing_queue:
-        existing_queue.assessment_id = assessment.id
-        existing_queue.preliminary_priority = result["preliminary_triage_level"]
-        existing_queue.recommended_department = result["recommended_department"] or "General Medicine"
-        existing_queue.status = "awaiting_review"
-        queue_entry = existing_queue
-    else:
-        queue_entry = QueueEntry(
-            patient_id=patient.id,
-            assessment_id=assessment.id,
-            token_number=next_token_number(db),
-            confirmed_priority=None,
-            preliminary_priority=result["preliminary_triage_level"],
-            recommended_department=result["recommended_department"] or "General Medicine",
-            confirmed_department=None,
-            status="awaiting_review",
-            arrival_time=arrival_time or datetime.now(timezone.utc),
-        )
-        db.add(queue_entry)
+    db.add(queue_entry)
     db.flush()
 
     # Create explicit EscalationAlert for urgent escalation, abstention, or invalid vitals

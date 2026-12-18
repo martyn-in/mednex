@@ -1,0 +1,147 @@
+{
+  "schema_version": "1.0",
+  "rule_set_version": "h1-primer-v1.0.0",
+  "source": "H1_OPD_Triage_Assistant/data/triage_primer.md",
+  "is_official_rubric": true,
+  "clinical_validity_notice": "Official H1 Chandrapuri District Hospital simplified hackathon rubric (TalentAP Mega Hackathon 2026). Clinician-assisting only; synthetic data only; not for clinical use.",
+  "priority_scale": {
+    "most_urgent": 1,
+    "least_urgent": 5,
+    "emergency_levels": [1, 2],
+    "definitions": {
+      "1": {
+        "name": "Resuscitation",
+        "target_review_minutes": 0,
+        "color_token": "critical",
+        "description": "Needs an immediate life-saving intervention (SpO2 < 85%, shock, unresponsive, convulsing, uncontrolled hemorrhage, pesticide frothing)."
+      },
+      "2": {
+        "name": "Emergent",
+        "target_review_minutes": 10,
+        "color_token": "emergent",
+        "description": "High-risk situation: any red-flag symptom (Section 4) or any danger-zone vital sign."
+      },
+      "3": {
+        "name": "Urgent",
+        "target_review_minutes": 30,
+        "color_token": "urgent",
+        "description": "Stable, needs two or more kinds of hospital resources or has an amber vital sign."
+      },
+      "4": {
+        "name": "Less Urgent",
+        "target_review_minutes": 120,
+        "color_token": "semi_urgent",
+        "description": "Stable, needs one kind of resource (infants < 3 months with minor illness are at least Level 4)."
+      },
+      "5": {
+        "name": "Non-Urgent",
+        "target_review_minutes": 240,
+        "color_token": "routine",
+        "description": "Stable, needs no hospital resources (advice, oral medicine, prescription refill, routine check)."
+      }
+    }
+  },
+  "input_validation_bounds": {
+    "age": { "min": 0, "max": 120, "unit": "years" },
+    "systolic_bp": { "min": 35, "max": 260, "unit": "mmHg" },
+    "diastolic_bp": { "min": 20, "max": 160, "unit": "mmHg" },
+    "pulse_rate": { "min": 25, "max": 250, "unit": "bpm" },
+    "spo2": { "min": 50, "max": 100, "unit": "%" },
+    "temperature": {
+      "C": { "min": 30.0, "max": 45.0, "likely_fahrenheit_if_above": 50.0 },
+      "F": { "min": 86.0, "max": 113.0, "likely_celsius_if_below": 50.0 }
+    },
+    "symptom_duration_hours": { "min": 0, "max": 87600 }
+  },
+  "abstention_policy": {
+    "min_calibrated_confidence": 0.42,
+    "min_probability_margin": 0.06,
+    "abstain_on_missing_core_vitals_count": 3,
+    "abstain_on_invalid_vitals": true,
+    "require_human_review_always": true
+  },
+  "escalation_rules": [
+    {
+      "rule_id": "H1-L1-SPO2",
+      "name": "Very Low Oxygen (SpO2 < 85%)",
+      "is_synthetic_demo": false,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency/Casualty",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "vital_lt",
+      "field": "spo2",
+      "threshold": 85,
+      "reason": "Primer Step A: SpO2 below 85% indicates immediate resuscitation / severe hypoxia risk."
+    },
+    {
+      "rule_id": "H1-L1-HYPOTENSION",
+      "name": "Severe Hypotension / Shock (Age >= 10, SBP < 80)",
+      "is_synthetic_demo": false,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency/Casualty",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "primer_l1_shock",
+      "reason": "Primer Step A: Systolic BP below age-specific shock threshold (SBP < 80 for >=10y, PALS limits for <10y)."
+    },
+    {
+      "rule_id": "H1-L1-CHILD-BRADY",
+      "name": "Child Bradycardia (< 8y, HR < 60)",
+      "is_synthetic_demo": false,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency/Casualty",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "primer_l1_child_brady",
+      "reason": "Primer Step A: Heart rate < 60/min in a child under 8 years requires immediate resuscitation review."
+    },
+    {
+      "rule_id": "H1-L2-DANGER-VITALS",
+      "name": "Primer Step B Danger-Zone Vital Sign",
+      "is_synthetic_demo": false,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Emergency/Casualty",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "primer_l2_danger_vitals",
+      "reason": "Primer Step B: Recorded vital crosses danger threshold (SpO2 < 92%, Temp <= 35.0C, age-banded HR, SBP <= 90 or >= 220, pregnant BP >= 160/110, or infant < 3m temp >= 38.0C / < 36.0C)."
+    },
+    {
+      "rule_id": "H1-L1-CRITICAL-SIGNS",
+      "name": "Level 1 Life-Threatening Signs",
+      "is_synthetic_demo": false,
+      "enabled": true,
+      "override_triage_level": 1,
+      "recommended_department": "Emergency/Casualty",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "keyword_any",
+      "keywords": [
+        "unresponsive", "not breathing", "gasping", "blue lips", "convulsing now", "uncontrolled bleeding",
+        "throat closing", "frothing", "cardiac arrest", "cold clammy",
+        "बेहोश", "सांस नहीं", "खून बंद नहीं", "behosh", "saans nahi le"
+      ],
+      "reason": "Primer Step A: Immediate life-saving intervention indicators present in complaint."
+    },
+    {
+      "rule_id": "H1-L2-RED-FLAGS",
+      "name": "Section 4 Red-Flag Escalation",
+      "is_synthetic_demo": false,
+      "enabled": true,
+      "override_triage_level": 2,
+      "recommended_department": "Emergency/Casualty",
+      "requires_immediate_clinical_review": true,
+      "condition_type": "keyword_any",
+      "keywords": [
+        "chest pain", "chest tightness", "chest heaviness", "seene mein dard", "chhati mein dard", "सीने में दर्द", "ఛాతీ నొప్పి", "chati noppi", "gunde noppi",
+        "face deviated", "facial droop", "slurred", "paralysis", "lakwa", "muh tedha", "pakshavatam", "लकवा",
+        "snake", "saanp", "paamu", "साँप", "scorpion", "bichhu", "बिच्छू",
+        "poison", "pesticide", "zeher", "keetnashak", "overdose", "ज़हर", "suicide", "marne ka", "मरने",
+        "vomiting blood", "khoon ki ulti", "black stool", "kaali tatti", "bleeding in pregnancy", "garbh mein khoon",
+        "blurred vision", "reduced fetal", "baby movements less", "chuna", "acid in eye", "tezaab", "worst headache", "sar phat", "testicular"
+      ],
+      "reason": "Primer Section 4: Red-flag emergency symptom detected; route to Emergency/Casualty at priority <= 2."
+    }
+  ]
+}
+

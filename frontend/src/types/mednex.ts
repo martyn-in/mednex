@@ -1,31 +1,10 @@
-export type UserRole = "nurse" | "doctor" | "admin" | "reception";
-
-export type PortalType = "nurse" | "doctor" | "staff_admin";
+export type UserRole = "nurse" | "doctor" | "admin";
 
 export interface AuthSession {
   access_token: string;
   username: string;
   full_name: string;
   role: UserRole;
-  staff_id?: string | null;
-  email?: string | null;
-  organization: string;
-  assigned_departments: string[];
-  is_demo_account: boolean;
-}
-
-export interface StaffMember {
-  id: number;
-  username: string;
-  staff_id: string | null;
-  email: string | null;
-  full_name: string;
-  role: UserRole;
-  organization: string;
-  assigned_departments: string[];
-  is_demo_account: boolean;
-  is_active: boolean;
-  created_at: string | null;
 }
 
 export interface TriageAssessment {
@@ -65,19 +44,13 @@ export interface QueueItem {
   age: number | null;
   sex: string;
   token_number: string;
-  assessment_id: number | null;
+  assessment_id: number;
   confirmed_priority: number | null;
   preliminary_priority: number | null;
   recommended_department: string;
   confirmed_department: string | null;
   effective_department: string;
-  status:
-    | "awaiting_triage"
-    | "awaiting_review"
-    | "waiting"
-    | "under_consultation"
-    | "completed"
-    | "referred_emergency";
+  status: "awaiting_review" | "waiting" | "under_consultation" | "completed" | "referred_emergency";
   chief_complaint: string;
   detected_languages: string[];
   arrival_time: string;
@@ -104,8 +77,8 @@ export interface QueueItem {
 
 export interface EscalationAlertItem {
   id: number;
-  patient_id: number | null;
-  assessment_id: number | null;
+  patient_id: number;
+  assessment_id: number;
   rule_id: string | null;
   alert_type: string;
   severity: "critical" | "high" | "warning";

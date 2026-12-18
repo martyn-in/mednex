@@ -60,11 +60,6 @@ export const QueueStatusBadge: React.FC<{ status: string }> = ({ status }) => {
       cls: "bg-red-50 text-red-950 border-red-300 font-semibold",
       icon: <ShieldAlert className="h-3.5 w-3.5 text-red-700" aria-hidden="true" />,
     },
-    awaiting_triage: {
-      label: "Awaiting Triage",
-      cls: "bg-slate-100 text-[#091C26] border-[#D5DFE5] font-medium",
-      icon: <Clock className="h-3.5 w-3.5 text-[#425864]" aria-hidden="true" />,
-    },
     awaiting_review: {
       label: "Awaiting Review",
       cls: "bg-amber-50 text-amber-950 border-amber-300 font-medium",

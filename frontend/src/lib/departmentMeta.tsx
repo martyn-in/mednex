@@ -1,5 +1,20 @@
 import React from "react";
-import { Activity, Baby, Bone, Brain, Building2, Ear, HeartPulse, Stethoscope, Wind } from "lucide-react";
+import {
+  Activity,
+  Baby,
+  Bone,
+  Brain,
+  Building2,
+  Ear,
+  Eye,
+  HeartHandshake,
+  HeartPulse,
+  Scissors,
+  ShieldPlus,
+  Sparkles,
+  Stethoscope,
+  Wind,
+} from "lucide-react";
 
 export type DepartmentCategory =
   | "All"
@@ -86,10 +101,64 @@ const PROFILES: Record<string, DeptVisualProfile> = {
     category: "Specialty Clinics",
     typeLabel: "Ear, Nose & Throat",
     bayLocation: "West Clinical Suite · Bay T2",
-    triageScope: "Stridor screening, refractory epistaxis, sudden hearing loss, sinus & throat pain",
+    triageScope: "Ear pain/discharge, blocked ear, sore throat/tonsils, nose bleeds, foreign body",
     accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-teal-50/45",
     accentBadgeCls: "bg-teal-50 text-[#075E63] border-teal-200",
     renderIcon: (cls = "h-5 w-5 text-[#075E63]") => <Ear className={cls} aria-hidden="true" />,
+  },
+  OBG: {
+    category: "Primary & Pediatric",
+    typeLabel: "Obstetrics & Gynaecology",
+    bayLocation: "Maternal Wing · Bay M1",
+    triageScope: "Pregnancy check-ups, obstetric complications, BP monitoring, pelvic & period care",
+    accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-rose-50/45",
+    accentBadgeCls: "bg-rose-50 text-rose-900 border-rose-200",
+    renderIcon: (cls = "h-5 w-5 text-rose-700") => <HeartHandshake className={cls} aria-hidden="true" />,
+  },
+  SUR: {
+    category: "Specialty Clinics",
+    typeLabel: "General Surgery",
+    bayLocation: "Procedural Suite · Bay S1",
+    triageScope: "Wounds, boils, diabetic foot, dog bites, appendicitis, renal colic, hernia & piles",
+    accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-slate-50/60",
+    accentBadgeCls: "bg-slate-100 text-[#091C26] border-slate-300",
+    renderIcon: (cls = "h-5 w-5 text-[#075E63]") => <Scissors className={cls} aria-hidden="true" />,
+  },
+  OPH: {
+    category: "Specialty Clinics",
+    typeLabel: "Ophthalmology",
+    bayLocation: "Vision Annex · Bay V1",
+    triageScope: "Refractive error/glasses, cataract, red eye, foreign body in eye",
+    accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-sky-50/45",
+    accentBadgeCls: "bg-sky-50 text-[#091C26] border-sky-200",
+    renderIcon: (cls = "h-5 w-5 text-[#075E63]") => <Eye className={cls} aria-hidden="true" />,
+  },
+  DER: {
+    category: "Specialty Clinics",
+    typeLabel: "Dermatology",
+    bayLocation: "Outpatient Bay D2",
+    triageScope: "Itching/scabies, ringworm, eczema, acne, hypopigmentation & urticaria",
+    accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-amber-50/35",
+    accentBadgeCls: "bg-amber-50 text-amber-900 border-amber-200",
+    renderIcon: (cls = "h-5 w-5 text-[#075E63]") => <Sparkles className={cls} aria-hidden="true" />,
+  },
+  PSY: {
+    category: "Specialty Clinics",
+    typeLabel: "Psychiatry & Behavioural Health",
+    bayLocation: "Quiet Consultation Suite · Bay B1",
+    triageScope: "Anxiety, sleep disorders, low mood, mild alcohol withdrawal & counselling",
+    accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-indigo-50/40",
+    accentBadgeCls: "bg-indigo-50 text-indigo-900 border-indigo-200",
+    renderIcon: (cls = "h-5 w-5 text-indigo-700") => <Brain className={cls} aria-hidden="true" />,
+  },
+  DEN: {
+    category: "Specialty Clinics",
+    typeLabel: "Dental Clinic",
+    bayLocation: "Outpatient Bay T4",
+    triageScope: "Toothache, gum bleeding while brushing, dental swelling & wisdom tooth pain",
+    accentCardCls: "border-white/85 hover:border-[#075E63] bg-gradient-to-br from-white/75 to-teal-50/40",
+    accentBadgeCls: "bg-teal-50 text-[#075E63] border-teal-200",
+    renderIcon: (cls = "h-5 w-5 text-[#075E63]") => <ShieldPlus className={cls} aria-hidden="true" />,
   },
 };
 
@@ -97,12 +166,18 @@ export function getDeptVisualProfile(code: string, name: string): DeptVisualProf
   const c = code.trim().toUpperCase();
   if (PROFILES[c]) return PROFILES[c];
   const lower = name.toLowerCase();
-  if (lower.includes("emerg")) return PROFILES.EMG;
+  if (lower.includes("emerg") || lower.includes("casualty")) return PROFILES.EMG;
   if (lower.includes("cardio")) return PROFILES.CAR;
   if (lower.includes("neuro")) return PROFILES.NEU;
-  if (lower.includes("pulmo")) return PROFILES.PUL;
+  if (lower.includes("pulmo") || lower.includes("chest")) return PROFILES.PUL;
   if (lower.includes("ortho")) return PROFILES.ORT;
-  if (lower.includes("pediat")) return PROFILES.PED;
+  if (lower.includes("paediat") || lower.includes("pediat")) return PROFILES.PED;
+  if (lower.includes("obstet") || lower.includes("gynae")) return PROFILES.OBG;
+  if (lower.includes("surgery")) return PROFILES.SUR;
+  if (lower.includes("ophthal")) return PROFILES.OPH;
+  if (lower.includes("dermat")) return PROFILES.DER;
+  if (lower.includes("psych")) return PROFILES.PSY;
+  if (lower.includes("dental")) return PROFILES.DEN;
   if (lower.includes("ent")) return PROFILES.ENT;
   if (lower.includes("general")) return PROFILES.GEN;
 

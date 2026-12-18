@@ -8,21 +8,8 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class LoginRequest(BaseModel):
-    username: Optional[str] = Field(default=None, max_length=120)
-    identifier: Optional[str] = Field(default=None, max_length=120)
+    username: str = Field(..., min_length=2, max_length=64)
     password: str = Field(..., min_length=4, max_length=128)
-    organization: Optional[str] = Field(default=None, max_length=140)
-    portal: Optional[Literal["nurse", "doctor", "staff_admin"]] = None
-
-
-class DemoLoginRequest(BaseModel):
-    portal: Literal["nurse", "doctor", "admin", "reception"]
-    organization: Optional[str] = Field(default="MedNex General Hospital (Synthetic Demo)", max_length=140)
-
-
-class ForgotPasswordRequest(BaseModel):
-    identifier: str = Field(..., min_length=2, max_length=120)
-    organization: Optional[str] = Field(default="MedNex General Hospital", max_length=140)
 
 
 class LoginResponse(BaseModel):
@@ -31,52 +18,16 @@ class LoginResponse(BaseModel):
     username: str
     full_name: str
     role: str
-    staff_id: Optional[str] = None
-    email: Optional[str] = None
-    organization: str = "MedNex General Hospital"
-    assigned_departments: List[str] = Field(default_factory=list)
-    is_demo_account: bool = False
-
-
-class StaffCreateRequest(BaseModel):
-    username: str = Field(..., min_length=2, max_length=64)
-    staff_id: Optional[str] = Field(default=None, max_length=40)
-    email: Optional[str] = Field(default=None, max_length=120)
-    full_name: str = Field(..., min_length=2, max_length=120)
-    role: Literal["nurse", "doctor", "admin", "reception"]
-    organization: str = Field(default="MedNex General Hospital", max_length=140)
-    assigned_departments: List[str] = Field(default_factory=list)
-    password: str = Field(..., min_length=8, max_length=128)
-
-
-class StaffUpdateRequest(BaseModel):
-    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
-    role: Optional[Literal["nurse", "doctor", "admin", "reception"]] = None
-    assigned_departments: Optional[List[str]] = None
-    is_active: Optional[bool] = None
-    new_password: Optional[str] = Field(default=None, min_length=8, max_length=128)
-
-
-class IntakeUpdateRequest(BaseModel):
-    chief_complaint: str = Field(..., min_length=1, max_length=2000)
-    symptom_duration_hours: Optional[float] = Field(default=None, ge=0, le=87600)
-    systolic_bp: Optional[float] = None
-    diastolic_bp: Optional[float] = None
-    pulse_rate: Optional[float] = None
-    temperature: Optional[float] = None
-    temperature_unit: Optional[str] = Field(default=None, max_length=16)
-    spo2: Optional[float] = None
-    known_conditions: str = Field(default="", max_length=1000)
-    current_medications: str = Field(default="", max_length=1000)
-    additional_observations: str = Field(default="", max_length=2000)
-    run_triage_immediately: bool = True
 
 
 class PatientCreateRequest(BaseModel):
     patient_code: Optional[str] = Field(default=None, max_length=40)
     display_name: str = Field(..., min_length=1, max_length=120)
     age: Optional[int] = Field(default=None)
+    age_months: Optional[int] = Field(default=None, ge=0, le=24)
     sex: Literal["male", "female", "other", "unknown"] = "unknown"
+    pregnant: Optional[str] = Field(default="", max_length=16)
+    arrival_mode: str = Field(default="walk-in", max_length=32)
     chief_complaint: str = Field(..., min_length=1, max_length=2000)
     symptom_duration_hours: Optional[float] = Field(default=None, ge=0, le=87600)
     systolic_bp: Optional[float] = None
@@ -107,7 +58,10 @@ class TriageRequest(BaseModel):
     # Allow direct stateless triage preview/execution if patient_id not supplied
     display_name: Optional[str] = "Walk-in Outpatient"
     age: Optional[int] = None
+    age_months: Optional[int] = Field(default=None, ge=0, le=24)
     sex: Literal["male", "female", "other", "unknown"] = "unknown"
+    pregnant: Optional[str] = Field(default="", max_length=16)
+    arrival_mode: str = Field(default="walk-in", max_length=32)
     chief_complaint: Optional[str] = None
     symptom_duration_hours: Optional[float] = None
     systolic_bp: Optional[float] = None
@@ -131,7 +85,7 @@ class ClinicalReviewRequest(BaseModel):
 
 
 class QueueStatusUpdateRequest(BaseModel):
-    status: Literal["awaiting_triage", "awaiting_review", "waiting", "under_consultation", "completed", "referred_emergency"]
+    status: Literal["awaiting_review", "waiting", "under_consultation", "completed", "referred_emergency"]
     notes: Optional[str] = Field(default=None, max_length=500)
 
 

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
-from backend.app.auth import assert_patient_scope_authorized, get_optional_user, is_doctor_authorized_for_department, require_roles
+from backend.app.auth import get_optional_user, require_roles
 from backend.app.database import get_db
 from backend.app.models import (
     AuditLog,
@@ -40,39 +40,22 @@ def get_queue(
     items = []
     for q in entries:
         patient = db.query(Patient).filter(Patient.id == q.patient_id).first()
-        if user and user.is_demo_account and patient and not patient.is_synthetic:
-            continue
-
-        assessment = (
-            db.query(TriageAssessment).filter(TriageAssessment.id == q.assessment_id).first()
-            if q.assessment_id is not None
-            else None
-        )
+        assessment = db.query(TriageAssessment).filter(TriageAssessment.id == q.assessment_id).first()
         intake = (
             db.query(PatientIntakeRecord)
             .filter(PatientIntakeRecord.id == assessment.intake_record_id)
             .first()
             if assessment
-            else (
-                db.query(PatientIntakeRecord)
-                .filter(PatientIntakeRecord.patient_id == q.patient_id)
-                .order_by(desc(PatientIntakeRecord.id))
-                .first()
-            )
+            else None
         )
         unack_alerts = (
             db.query(EscalationAlert)
             .filter(EscalationAlert.assessment_id == q.assessment_id, EscalationAlert.acknowledged == False)
             .all()
-            if q.assessment_id is not None
-            else []
         )
 
         eff_dept = q.confirmed_department or q.recommended_department
         eff_prio = q.confirmed_priority
-
-        if user and user.role == "doctor" and not is_doctor_authorized_for_department(user, eff_dept):
-            continue
 
         if department and department != "All" and eff_dept != department:
             continue
@@ -80,8 +63,6 @@ def get_queue(
             continue
         if status and status != "All" and q.status != status:
             continue
-
-        can_view_clinical = is_authenticated and user.role in ("nurse", "doctor")
 
         arr_dt = q.arrival_time
         if arr_dt.tzinfo is None:
@@ -101,37 +82,33 @@ def get_queue(
             "token_number": q.token_number,
             "assessment_id": q.assessment_id,
             "confirmed_priority": q.confirmed_priority,
-            "preliminary_priority": q.preliminary_priority if can_view_clinical else None,
+            "preliminary_priority": q.preliminary_priority,
             "recommended_department": q.recommended_department,
             "confirmed_department": q.confirmed_department,
             "effective_department": eff_dept,
             "status": q.status,
-            "chief_complaint": (
-                intake.chief_complaint
-                if (can_view_clinical and intake)
-                else ("Intake recorded — awaiting clinical triage" if is_authenticated else "Sign in required to view clinical details")
-            ),
-            "detected_languages": intake.detected_languages if (can_view_clinical and intake) else [],
+            "chief_complaint": intake.chief_complaint if (is_authenticated and intake) else "Sign in required to view clinical details",
+            "detected_languages": intake.detected_languages if (is_authenticated and intake) else [],
             "arrival_time": arr_dt.isoformat(),
             "waiting_minutes": wait_minutes,
             "escalation_triggered": assessment.escalation_triggered if assessment else False,
-            "triggered_rule_id": assessment.triggered_rule_id if (can_view_clinical and assessment) else None,
+            "triggered_rule_id": assessment.triggered_rule_id if (is_authenticated and assessment) else None,
             "abstained": assessment.abstained if assessment else False,
-            "abstention_reason": assessment.abstention_reason if (can_view_clinical and assessment) else None,
+            "abstention_reason": assessment.abstention_reason if (is_authenticated and assessment) else None,
             "requires_immediate_review": assessment.requires_immediate_review if assessment else False,
             "is_preliminary": assessment.is_preliminary if assessment else True,
-            "calibrated_confidence": assessment.calibrated_confidence if (can_view_clinical and assessment) else None,
-            "detected_red_flags": assessment.detected_red_flags if (can_view_clinical and assessment) else [],
-            "missing_fields": assessment.missing_fields if (can_view_clinical and assessment) else [],
-            "invalid_fields": assessment.invalid_fields if (can_view_clinical and assessment) else [],
-            "reasons": assessment.reasons if (can_view_clinical and assessment) else [],
+            "calibrated_confidence": assessment.calibrated_confidence if (is_authenticated and assessment) else None,
+            "detected_red_flags": assessment.detected_red_flags if (is_authenticated and assessment) else [],
+            "missing_fields": assessment.missing_fields if (is_authenticated and assessment) else [],
+            "invalid_fields": assessment.invalid_fields if (is_authenticated and assessment) else [],
+            "reasons": assessment.reasons if (is_authenticated and assessment) else [],
             "unacknowledged_alerts": [
                 {
                     "id": al.id,
                     "alert_type": al.alert_type,
                     "severity": al.severity,
-                    "message": al.message if can_view_clinical else "Urgent clinical review alert active",
-                    "rule_id": al.rule_id if can_view_clinical else None,
+                    "message": al.message if is_authenticated else "Urgent clinical alert pending (sign in required)",
+                    "rule_id": al.rule_id if is_authenticated else None,
                 }
                 for al in unack_alerts
             ],
@@ -151,11 +128,10 @@ def get_queue(
     # 3. Completed/referred placed after active items
     status_bucket = {
         "referred_emergency": 0,
-        "awaiting_triage": 1,
-        "awaiting_review": 2,
-        "waiting": 3,
-        "under_consultation": 4,
-        "completed": 5,
+        "awaiting_review": 1,
+        "waiting": 2,
+        "under_consultation": 3,
+        "completed": 4,
     }
 
     def sort_key(item: dict):
@@ -169,22 +145,12 @@ def get_queue(
 
     items.sort(key=sort_key)
 
-    active_alerts = [
-        al
-        for al in db.query(EscalationAlert)
+    active_alerts = (
+        db.query(EscalationAlert)
         .filter(EscalationAlert.acknowledged == False)
         .order_by(desc(EscalationAlert.id))
         .all()
-        if not (user and user.is_demo_account and (p := db.query(Patient).filter(Patient.id == al.patient_id).first()) and not p.is_synthetic)
-    ]
-    if user and user.role == "doctor":
-        scoped_alerts = []
-        for al in active_alerts:
-            qe = db.query(QueueEntry).filter(QueueEntry.assessment_id == al.assessment_id).first()
-            eff_dept = (qe.confirmed_department or qe.recommended_department) if qe else None
-            if is_doctor_authorized_for_department(user, eff_dept):
-                scoped_alerts.append(al)
-        active_alerts = scoped_alerts
+    )
 
     return {
         "items": items,
@@ -211,21 +177,11 @@ def update_queue_status(
     queue_id: int,
     payload: QueueStatusUpdateRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
 ):
     q = db.query(QueueEntry).filter(QueueEntry.id == queue_id).first()
     if not q:
         raise HTTPException(status_code=404, detail=f"Queue entry #{queue_id} not found.")
-
-    patient = db.query(Patient).filter(Patient.id == q.patient_id).first()
-    eff_dept = q.confirmed_department or q.recommended_department
-    assert_patient_scope_authorized(user, bool(patient.is_synthetic) if patient else True, eff_dept)
-
-    if payload.status in ("under_consultation", "completed") and user.role != "doctor":
-        raise HTTPException(
-            status_code=403,
-            detail="Only an authorized Doctor in the assigned department can start or complete consultations.",
-        )
 
     if payload.status in ("waiting", "under_consultation", "completed") and q.confirmed_priority is None:
         raise HTTPException(
@@ -270,15 +226,11 @@ def acknowledge_alert(
     alert_id: int,
     payload: AlertAcknowledgeRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
 ):
     al = db.query(EscalationAlert).filter(EscalationAlert.id == alert_id).first()
     if not al:
         raise HTTPException(status_code=404, detail=f"Escalation alert #{alert_id} not found.")
-    patient = db.query(Patient).filter(Patient.id == al.patient_id).first()
-    qe = db.query(QueueEntry).filter(QueueEntry.assessment_id == al.assessment_id).first()
-    eff_dept = (qe.confirmed_department or qe.recommended_department) if qe else None
-    assert_patient_scope_authorized(user, bool(patient.is_synthetic) if patient else True, eff_dept)
 
     al.acknowledged = True
     al.acknowledged_by = user.username

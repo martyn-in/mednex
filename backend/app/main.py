@@ -10,20 +10,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.app.config import settings
-from backend.app.database import Base, SessionLocal, engine, ensure_sqlite_migrations
-from backend.app.demo_seed import ensure_base_records
+from backend.app.database import Base, SessionLocal, engine
+from backend.app.demo_seed import ensure_base_records, seed_demo_patients
+from backend.app.models import Patient
 from backend.app.routers import analytics, auth, departments, patients, queue, simulation, system, triage
 from backend.app.triage_service import model_registry
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    ensure_sqlite_migrations()
     Base.metadata.create_all(bind=engine)
     model_registry.load()
     db = SessionLocal()
     try:
         ensure_base_records(db)
+        if settings.SEED_DEMO_ON_STARTUP and db.query(Patient).count() == 0:
+            seed_demo_patients(db)
     finally:
         db.close()
     yield

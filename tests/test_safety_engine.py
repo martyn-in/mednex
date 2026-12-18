@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from backend.app.safety_engine import ClinicalSafetyEngine
 from backend.app.triage_service import run_triage_inference
 
 
 def test_critical_spo2_triggers_deterministic_escalation():
+    # Official H1 Primer rubric check
     engine = ClinicalSafetyEngine()
     res = engine.evaluate({
         "age": 55,
@@ -17,13 +19,62 @@ def test_critical_spo2_triggers_deterministic_escalation():
         "pulse_rate": 84,
         "temperature": 36.8,
         "temperature_unit": "C",
-        "spo2": 85,
+        "spo2": 84,
     })
     assert res.escalation_triggered is True
-    assert res.triggered_rule_id == "DEMO-ESC-001"
+    assert res.triggered_rule_id == "H1-L1-SPO2"
     assert res.override_triage_level == 1
-    assert res.override_department == "Emergency Medicine"
+    assert res.override_department == "Emergency/Casualty"
     assert res.requires_immediate_review is True
+
+    # Fallback synthetic rules check
+    demo_engine = ClinicalSafetyEngine(rules_path=Path("rules/clinical_rules_v1.json"))
+    demo_res = demo_engine.evaluate({
+        "age": 55,
+        "sex": "male",
+        "chief_complaint": "Mild tiredness",
+        "systolic_bp": 122,
+        "diastolic_bp": 78,
+        "pulse_rate": 84,
+        "temperature": 36.8,
+        "temperature_unit": "C",
+        "spo2": 85,
+    })
+    assert demo_res.triggered_rule_id == "DEMO-ESC-001"
+    assert demo_res.override_triage_level == 1
+
+
+def test_official_infant_fever_and_pregnant_bp_rules():
+    engine = ClinicalSafetyEngine()
+    infant = engine.evaluate({
+        "age": 0,
+        "age_months": 2,
+        "sex": "male",
+        "chief_complaint": "Baby warm and crying",
+        "pulse_rate": 150,
+        "temperature": 38.4,
+        "temperature_unit": "C",
+        "spo2": 98,
+    })
+    assert infant.escalation_triggered is True
+    assert infant.override_triage_level == 2
+    assert "RF_HIGH_FEVER_INFANT" in infant.detected_red_flags
+
+    preg = engine.evaluate({
+        "age": 26,
+        "sex": "female",
+        "pregnant": "Y",
+        "chief_complaint": "Headache",
+        "systolic_bp": 164,
+        "diastolic_bp": 112,
+        "pulse_rate": 96,
+        "temperature": 37.0,
+        "temperature_unit": "C",
+        "spo2": 98,
+    })
+    assert preg.escalation_triggered is True
+    assert preg.override_triage_level == 2
+    assert preg.override_department == "Emergency/Casualty"
 
 
 def test_multilingual_chest_pain_red_flag_triggers_escalation():

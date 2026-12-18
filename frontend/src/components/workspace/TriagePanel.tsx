@@ -214,20 +214,8 @@ export const TriagePanel: React.FC<{
       </div>
 
       {!detail || !latestAssessment || !latestIntake ? (
-        <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-8 text-center space-y-3 text-sm text-[#425864]">
-          <p>
-            {detail
-              ? `${detail.patient.display_name} (${detail.patient.patient_code}) has not undergone clinical triage yet.`
-              : "No assessment selected. Register a patient first to review clinical triage results."}
-          </p>
-          {detail && (
-            <a
-              href={`/workspace/register?patientId=${detail.patient.id}`}
-              className="inline-flex items-center gap-2 rounded-full bg-[#091C26] text-white px-5 py-2.5 text-xs font-semibold hover:bg-[#075E63]"
-            >
-              Capture Vitals &amp; Run AI Triage
-            </a>
-          )}
+        <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-8 text-center text-sm text-[#425864]">
+          No assessment selected. Register a patient first to review clinical triage results.
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

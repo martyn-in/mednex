@@ -1,20 +1,60 @@
-"""Dataset schema validation and official dataset column normalization for MedNex."""
+"""Dataset schema validation and official H1 dataset column normalization for MedNex."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 import pandas as pd
 
-DEFAULT_DEPARTMENTS: List[str] = [
+OFFICIAL_DEPARTMENTS: List[str] = [
+    "Emergency/Casualty",
     "General Medicine",
-    "Emergency Medicine",
-    "Cardiology",
-    "Orthopedics",
-    "Neurology",
-    "Pediatrics",
-    "Pulmonology",
+    "Paediatrics",
+    "Obstetrics & Gynaecology",
+    "General Surgery",
+    "Orthopaedics",
     "ENT",
+    "Ophthalmology",
+    "Dermatology",
+    "Psychiatry",
+    "Dental",
+    "Cardiology",
+    "Pulmonology/Chest & TB",
+]
+
+DEFAULT_DEPARTMENTS: List[str] = OFFICIAL_DEPARTMENTS
+
+OFFICIAL_RED_FLAG_CODES: List[str] = [
+    "RF_CHEST_PAIN_CARDIAC",
+    "RF_STROKE_SIGNS",
+    "RF_RESP_DISTRESS",
+    "RF_ALTERED_SENSORIUM",
+    "RF_SEIZURE",
+    "RF_SEVERE_BLEEDING",
+    "RF_PREGNANCY_BLEEDING",
+    "RF_ECLAMPSIA_SIGNS",
+    "RF_REDUCED_FETAL_MOVEMENT",
+    "RF_POISONING",
+    "RF_SNAKEBITE",
+    "RF_SCORPION_STING",
+    "RF_SEVERE_DEHYDRATION",
+    "RF_HIGH_FEVER_INFANT",
+    "RF_CHILD_DANGER_SIGNS",
+    "RF_SEPSIS_SIGNS",
+    "RF_MENINGITIS_SIGNS",
+    "RF_DENGUE_WARNING",
+    "RF_SUICIDAL",
+    "RF_ACUTE_PSYCHOSIS_AGITATION",
+    "RF_TRAUMA_MAJOR",
+    "RF_ANAPHYLAXIS",
+    "RF_DKA_SIGNS",
+    "RF_HYPOGLYCAEMIA",
+    "RF_HEAT_STROKE",
+    "RF_ACUTE_ABDOMEN",
+    "RF_THUNDERCLAP_HEADACHE",
+    "RF_TESTICULAR_TORSION",
+    "RF_EYE_EMERGENCY",
+    "RF_BURNS_MAJOR",
 ]
 
 VALID_TRIAGE_LEVELS: List[int] = [1, 2, 3, 4, 5]
@@ -23,7 +63,6 @@ REQUIRED_INPUT_COLUMNS: List[str] = [
     "age",
     "sex",
     "chief_complaint",
-    "symptom_duration_hours",
     "systolic_bp",
     "diastolic_bp",
     "pulse_rate",
@@ -49,6 +88,7 @@ FORBIDDEN_LEAKAGE_COLUMNS = {
 
 COLUMN_ALIASES: Dict[str, str] = {
     "patient_age": "age",
+    "age_years": "age",
     "gender": "sex",
     "complaint": "chief_complaint",
     "symptoms": "chief_complaint",
@@ -62,7 +102,9 @@ COLUMN_ALIASES: Dict[str, str] = {
     "heart_rate": "pulse_rate",
     "hr": "pulse_rate",
     "pulse": "pulse_rate",
+    "pulse_bpm": "pulse_rate",
     "temp": "temperature",
+    "temp_c": "temperature",
     "body_temperature": "temperature",
     "temp_unit": "temperature_unit",
     "oxygen_saturation": "spo2",
@@ -98,6 +140,8 @@ def validate_and_normalize_dataframe(
 ) -> Tuple[pd.DataFrame, SchemaValidationReport]:
     """Validate dataset columns, reject hidden evaluation leakage columns, and normalize aliases."""
     normalized = df.copy()
+    has_temp_c_col = "temp_c" in {c.strip().lower() for c in normalized.columns}
+
     rename_map = {
         col: COLUMN_ALIASES[col.strip().lower()]
         for col in normalized.columns
@@ -120,27 +164,32 @@ def validate_and_normalize_dataframe(
     expected = list(REQUIRED_INPUT_COLUMNS) + (list(LABEL_COLUMNS) if require_labels else [])
     missing_cols = [c for c in expected if c not in normalized.columns]
 
-    # Ensure optional text columns exist even if missing from minimal official CSV
-    for opt_text in ("known_conditions", "current_medications", "additional_observations"):
+    for opt_text in ("known_conditions", "current_medications", "additional_observations", "pregnant", "arrival_mode"):
         if opt_text not in normalized.columns:
             normalized[opt_text] = ""
             if opt_text in missing_cols:
                 missing_cols.remove(opt_text)
                 warnings.append(f"Optional column '{opt_text}' not found; initialized as empty string.")
 
+    for opt_num in ("symptom_duration_hours", "age_months"):
+        if opt_num not in normalized.columns:
+            normalized[opt_num] = float("nan")
+
     if "temperature_unit" not in normalized.columns and "temperature" in normalized.columns:
-        normalized["temperature_unit"] = ""
+        normalized["temperature_unit"] = "C" if has_temp_c_col else ""
         if "temperature_unit" in missing_cols:
             missing_cols.remove("temperature_unit")
-            warnings.append("Column 'temperature_unit' missing; kept explicit empty string (never assumed).")
+            if not has_temp_c_col:
+                warnings.append("Column 'temperature_unit' missing; kept explicit empty string (never assumed).")
 
     if missing_cols:
         errors.append(f"Missing required schema columns: {missing_cols}")
 
-    if "chief_complaint" in normalized.columns:
-        normalized["chief_complaint"] = normalized["chief_complaint"].fillna("").astype(str)
+    for text_col in ("chief_complaint", "known_conditions", "current_medications", "additional_observations", "pregnant", "arrival_mode"):
+        if text_col in normalized.columns:
+            normalized[text_col] = normalized[text_col].fillna("").astype(str)
 
-    for num_col in ("age", "symptom_duration_hours", "systolic_bp", "diastolic_bp", "pulse_rate", "temperature", "spo2"):
+    for num_col in ("age", "age_months", "symptom_duration_hours", "systolic_bp", "diastolic_bp", "pulse_rate", "temperature", "spo2"):
         if num_col in normalized.columns:
             normalized[num_col] = pd.to_numeric(normalized[num_col], errors="coerce")
 

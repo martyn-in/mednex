@@ -1,16 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Menu, X } from "lucide-react";
-import { getRoleHomePath, useAuth } from "./AuthContext";
 import { MedNexLogo } from "./MedNexLogo";
 import { liquidGlassStore } from "./webgl/LiquidGlassStore";
 
 export const PublicHeader: React.FC = () => {
-  const { session } = useAuth();
   const [compact, setCompact] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  const workspaceHref = session ? getRoleHomePath(session.role) : "/portal";
 
   useEffect(() => {
     const sync = () => setCompact(liquidGlassStore.scrolledCompact);
@@ -77,19 +73,19 @@ export const PublicHeader: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <Link
-              to="/portal"
+              to="/workspace/register"
               className="hidden sm:inline-flex items-center rounded-full border border-[#D5DFE5] bg-white/85 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[40px]"
             >
-              {session ? "Switch Role" : "Role Portal"}
+              New Patient
             </Link>
 
             <Link
-              to={workspaceHref}
+              to="/workspace"
               className={`inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-[#F8FAFC] font-semibold hover:bg-[#075E63] transition-colors min-h-[40px] ${
                 compact ? "px-4 py-1.5 text-xs" : "px-5 py-2 text-xs sm:text-sm"
               }`}
             >
-              <span>{session ? "Open Workspace" : "Sign In"}</span>
+              <span>Open Workspace</span>
               <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
 
@@ -124,18 +120,16 @@ export const PublicHeader: React.FC = () => {
           </button>
           <div className="pt-2 border-t border-[#D5DFE5] grid grid-cols-2 gap-2">
             <Link
-              to="/portal"
-              onClick={() => setMobileOpen(false)}
+              to="/workspace/register"
               className="text-center rounded-2xl bg-[#075E63] text-white py-2.5 text-xs font-semibold"
             >
-              Role Portal
+              New Patient
             </Link>
             <Link
-              to={workspaceHref}
-              onClick={() => setMobileOpen(false)}
+              to="/workspace/queue"
               className="text-center rounded-2xl border border-[#D5DFE5] bg-white text-[#091C26] py-2.5 text-xs font-semibold"
             >
-              {session ? "Workspace" : "Sign In"}
+              Queue
             </Link>
           </div>
         </div>

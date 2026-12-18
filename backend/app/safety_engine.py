@@ -13,8 +13,10 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 from backend.app.config import settings
-from ml.text_features import detect_complaint_languages
+from ml.preprocess import compute_effective_age_years, evaluate_primer_vitals
+from ml.text_features import detect_complaint_languages, is_uninformative_complaint
 
 
 @dataclass
@@ -212,6 +214,18 @@ class ClinicalSafetyEngine:
             "temperature_c": validated_temp_c,
         }
 
+        age_exact = compute_effective_age_years(intake.get("age"), intake.get("age_months"))
+        pregnant_flag = str(intake.get("pregnant") or "").strip().upper()
+        primer_lvl, primer_rules, primer_rfs = evaluate_primer_vitals(
+            age_exact,
+            pregnant_flag,
+            float(valid_sbp) if valid_sbp is not None else np.nan,
+            float(valid_dbp) if valid_dbp is not None else np.nan,
+            float(valid_pulse) if valid_pulse is not None else np.nan,
+            float(validated_temp_c) if validated_temp_c is not None else np.nan,
+            float(valid_spo2) if valid_spo2 is not None else np.nan,
+        )
+
         triggered_matches: List[Dict[str, Any]] = []
         for rule in escalation_rules:
             if not rule.get("enabled", True):
@@ -235,6 +249,12 @@ class ClinicalSafetyEngine:
             elif ctype == "temp_celsius_ge":
                 if validated_temp_c is not None and validated_temp_c >= float(rule["threshold"]):
                     matched = True
+            elif ctype == "primer_l1_shock":
+                matched = any(r.startswith("H1-L1-SHOCK") for r in primer_rules)
+            elif ctype == "primer_l1_child_brady":
+                matched = "H1-L1-BRADY-CHILD" in primer_rules
+            elif ctype == "primer_l2_danger_vitals":
+                matched = primer_lvl == 2
             elif ctype == "keyword_any":
                 hits = [kw for kw in rule.get("keywords", []) if kw.lower() in combined_lower]
                 if hits:
@@ -246,6 +266,10 @@ class ClinicalSafetyEngine:
                 if ctype != "keyword_any":
                     red_flags.append(rule["name"])
                 reasons.append(rule["reason"])
+
+        for rf_code in primer_rfs:
+            if rf_code not in red_flags:
+                red_flags.append(rf_code)
 
         escalation_triggered = len(triggered_matches) > 0
         best_rule = None
@@ -261,9 +285,9 @@ class ClinicalSafetyEngine:
         force_abstain = False
         abstention_reason: Optional[str] = None
 
-        if not complaint:
+        if not complaint or (is_uninformative_complaint(complaint) and missing_core_count >= 4 and not escalation_triggered):
             force_abstain = True
-            abstention_reason = "Chief complaint is missing; clinician intake interview required."
+            abstention_reason = "Chief complaint is missing or uninformative with insufficient vitals; clinician intake interview required."
         elif invalid_fields and abstain_on_invalid and not escalation_triggered:
             force_abstain = True
             abstention_reason = (
