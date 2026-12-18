@@ -111,39 +111,44 @@ export const RegistrationPanel: React.FC<{
     }));
   };
 
-  const startWebSpeechFallback = (): boolean => {
-    const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        start: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        start: () => void;
-      };
-    };
-    const Rec = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Rec) return false;
-    const rec = new Rec();
-    rec.lang = "en-IN";
-    rec.interimResults = false;
-    rec.onresult = (ev) => {
-      const text = ev.results?.[0]?.[0]?.transcript || "";
-      appendComplaintText(text);
-      notify("success", "Voice captured", "Transcript added to Chief Complaint.");
-    };
-    rec.onerror = () => {
-      notify("error", "Voice input failed", "Check browser microphone permissions.");
-    };
-    rec.start();
-    notify("info", "Listening via browser speech", "Speak patient complaint clearly.");
-    return true;
+  const transcribeAudioBlob = async (blob: Blob, filename: string) => {
+    setTranscribing(true);
+    try {
+      const fd = new FormData();
+      fd.append("audio", blob, filename);
+      const res = await api.postForm<{
+        transcript: string;
+        detected_languages?: string[];
+      }>("/api/voice/transcribe", fd);
+      appendComplaintText(res.transcript);
+      notify(
+        "success",
+        "Voice transcribed",
+        res.detected_languages?.length
+          ? `Detected: ${res.detected_languages.join(", ")}`
+          : "Added to Chief Complaint."
+      );
+    } catch (err) {
+      notify(
+        "error",
+        "Voice transcription failed",
+        err instanceof ApiError ? err.message : "Could not transcribe audio."
+      );
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
+  const handleAudioFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!session) {
+      notify("warning", "Sign in required", "Sign in as Nurse, Doctor, or Admin to use voice intake.");
+      setAuthModalOpen(true);
+      return;
+    }
+    await transcribeAudioBlob(file, file.name || "complaint.wav");
   };
 
   const handleToggleVoice = async () => {
@@ -160,9 +165,11 @@ export const RegistrationPanel: React.FC<{
     }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      if (!startWebSpeechFallback()) {
-        notify("error", "Microphone unavailable", "Browser does not support audio capture.");
-      }
+      notify(
+        "error",
+        "Live mic recording unsupported in this browser",
+        "Use the Audio File button beside Speak Complaint to upload a voice note."
+      );
       return;
     }
 
@@ -171,12 +178,15 @@ export const RegistrationPanel: React.FC<{
       streamRef.current = stream;
       chunksRef.current = [];
 
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm")
-          ? "audio/webm"
-          : "";
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const candidates = [
+        { mime: "audio/webm;codecs=opus", ext: "webm" },
+        { mime: "audio/webm", ext: "webm" },
+        { mime: "audio/mp4", ext: "m4a" },
+        { mime: "audio/ogg;codecs=opus", ext: "ogg" },
+      ];
+      const chosen = candidates.find((c) => MediaRecorder.isTypeSupported(c.mime));
+      const recorder = chosen ? new MediaRecorder(stream, { mimeType: chosen.mime }) : new MediaRecorder(stream);
+      const ext = chosen?.ext || (recorder.mimeType.includes("mp4") ? "m4a" : "webm");
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (ev) => {
@@ -189,41 +199,27 @@ export const RegistrationPanel: React.FC<{
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
         if (blob.size < 256) {
-          notify("warning", "Recording too short", "Hold mic a moment while speaking.");
+          notify("warning", "Recording too short", "Hold mic a few seconds while speaking.");
           return;
         }
-        setTranscribing(true);
-        try {
-          const fd = new FormData();
-          fd.append("audio", blob, "complaint.webm");
-          const res = await api.postForm<{
-            transcript: string;
-            detected_languages?: string[];
-          }>("/api/voice/transcribe", fd);
-          appendComplaintText(res.transcript);
-          notify(
-            "success",
-            "Voice transcribed",
-            res.detected_languages?.length
-              ? `Detected: ${res.detected_languages.join(", ")}`
-              : "Added to Chief Complaint."
-          );
-        } catch (err) {
-          notify(
-            "error",
-            "Voice transcription failed",
-            err instanceof ApiError ? err.message : "Could not transcribe audio."
-          );
-        } finally {
-          setTranscribing(false);
-        }
+        await transcribeAudioBlob(blob, `complaint.${ext}`);
       };
 
       recorder.start();
       setRecording(true);
-    } catch {
-      if (!startWebSpeechFallback()) {
-        notify("error", "Microphone access denied", "Allow microphone access in browser settings.");
+      notify("info", "Recording patient complaint", "Speak now, then click Stop & Transcribe.");
+    } catch (err) {
+      const e = err as DOMException | undefined;
+      if (e?.name === "NotAllowedError" || e?.name === "SecurityError") {
+        notify(
+          "error",
+          "Microphone blocked by browser",
+          "Allow microphone permission in browser site settings, or upload an audio clip."
+        );
+      } else if (e?.name === "NotFoundError") {
+        notify("error", "No microphone found", "Connect a microphone or upload an audio clip.");
+      } else {
+        notify("error", "Could not start microphone", e?.message || "Use audio upload instead.");
       }
     }
   };
@@ -450,29 +446,41 @@ export const RegistrationPanel: React.FC<{
               <label htmlFor="ws-pt-complaint" className="block text-xs font-semibold text-[#091C26]">
                 Chief Complaint (English, Hindi, Telugu, or transliterated) *
               </label>
-              <button
-                type="button"
-                disabled={transcribing}
-                onClick={handleToggleVoice}
-                aria-pressed={recording}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors min-h-[34px] ${
-                  recording
-                    ? "bg-red-700 text-white animate-pulse"
-                    : "border border-[#075E63]/35 bg-[#EAF6FA] text-[#075E63] hover:bg-[#075E63] hover:text-white"
-                } disabled:opacity-60`}
-              >
-                {recording ? (
-                  <>
-                    <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Stop &amp; Transcribe</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{transcribing ? "Transcribing..." : "Voice Input (Speak Complaint)"}</span>
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={transcribing}
+                  onClick={handleToggleVoice}
+                  aria-pressed={recording}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors min-h-[34px] ${
+                    recording
+                      ? "bg-red-700 text-white animate-pulse"
+                      : "border border-[#075E63]/35 bg-[#EAF6FA] text-[#075E63] hover:bg-[#075E63] hover:text-white"
+                  } disabled:opacity-60`}
+                >
+                  {recording ? (
+                    <>
+                      <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Stop &amp; Transcribe</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{transcribing ? "Transcribing..." : "Voice Input (Speak Complaint)"}</span>
+                    </>
+                  )}
+                </button>
+                <label className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#425864] hover:border-[#075E63] hover:text-[#091C26] cursor-pointer min-h-[34px]">
+                  <span>Upload Audio</span>
+                  <input
+                    type="file"
+                    accept="audio/*"
+                    onChange={handleAudioFileUpload}
+                    disabled={transcribing}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
             </div>
             <textarea
               id="ws-pt-complaint"
