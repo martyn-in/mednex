@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import React, { Component, useCallback, useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BarChart3,
   Bell,
@@ -37,7 +37,42 @@ const NAV_ITEMS = [
   { label: "Admin", to: "/workspace/settings", icon: Settings, roles: ["admin"] },
 ];
 
-export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+class WorkspaceRouteBoundary extends Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    const msg = error?.message || "";
+    if (
+      /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(msg) &&
+      !sessionStorage.getItem("mednex_chunk_reloaded")
+    ) {
+      sessionStorage.setItem("mednex_chunk_reloaded", "1");
+      window.location.reload();
+    }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div role="alert" className="rounded-2xl border border-[#D5DFE5] bg-white/90 p-6 max-w-lg mx-auto mt-10 space-y-3 text-center">
+          <p className="font-display text-base font-bold text-[#091C26]">This section could not be displayed</p>
+          <p className="text-xs text-[#425864]">{this.state.error.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ error: null })}
+            className="rounded-full bg-[#091C26] text-white px-5 py-2 text-xs font-semibold hover:bg-[#075E63] min-h-[40px]"
+          >
+            Try Again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   const { session, logout, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
@@ -365,7 +400,7 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
         </header>
 
         <main id="workspace-main" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {children}
+          <WorkspaceRouteBoundary key={location.pathname}>{children ?? <Outlet />}</WorkspaceRouteBoundary>
         </main>
       </div>
 

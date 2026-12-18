@@ -7,10 +7,29 @@ interface RootErrorState {
   error: Error | null;
 }
 
+const CHUNK_RELOAD_KEY = "mednex_chunk_reloaded";
+const CHUNK_ERROR_RE = /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i;
+
+function reloadOnceForStaleChunk(): boolean {
+  if (sessionStorage.getItem(CHUNK_RELOAD_KEY)) return false;
+  sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
+  window.location.reload();
+  return true;
+}
+
+window.addEventListener("vite:preloadError", (event) => {
+  if (reloadOnceForStaleChunk()) event.preventDefault();
+});
+
+window.setTimeout(() => sessionStorage.removeItem(CHUNK_RELOAD_KEY), 5000);
+
 class RootErrorBoundary extends Component<{ children: React.ReactNode }, RootErrorState> {
   state: RootErrorState = { error: null };
   static getDerivedStateFromError(error: Error): RootErrorState {
     return { error };
+  }
+  componentDidCatch(error: Error) {
+    if (CHUNK_ERROR_RE.test(error?.message || "")) reloadOnceForStaleChunk();
   }
   render() {
     if (this.state.error) {
