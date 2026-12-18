@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 from sqlalchemy.orm import Session
 
 from backend.app.auth import hash_password
+from backend.app.config import settings
 from backend.app.models import (
     AuditLog,
     ClinicalReview,
@@ -41,10 +43,9 @@ DEFAULT_DEPARTMENT_CONFIGS: List[Dict[str, Any]] = [
 ]
 
 def _get_bootstrap_accounts() -> List[tuple]:
-    """Load staff accounts only from explicit environment variables (never hardcoded passwords)."""
+    """Load staff accounts (Clinician station + Admin from environment variables, never hardcoded passwords)."""
     candidates = [
-        ("nurse", "Anita Sharma (Triage Nurse)", "nurse", os.getenv("MEDNEX_NURSE_PASSWORD", "")),
-        ("doctor", "Dr. Ravi Kumar (OPD Physician)", "doctor", os.getenv("MEDNEX_DOCTOR_PASSWORD", "")),
+        ("nurse", "Clinician Triage Station", "nurse", os.getenv("MEDNEX_NURSE_PASSWORD", "")),
         ("admin", "Hospital Operations Admin", "admin", os.getenv("MEDNEX_ADMIN_PASSWORD", "")),
     ]
     return [c for c in candidates if c[3].strip()]
@@ -287,6 +288,38 @@ def ensure_base_records(db: Session) -> None:
                 )
             )
     db.commit()
+
+    # On ephemeral serverless containers (Vercel), pre-load verified measured holdout metrics from disk if DB is fresh
+    if settings.IS_VERCEL and db.query(ModelEvaluationResult).count() == 0:
+        cleared = db.query(AuditLog).filter(AuditLog.action == "evaluations_cleared").first()
+        eval_json_path = settings.MODELS_DIR / "latest_evaluation.json"
+        if not cleared and eval_json_path.exists():
+            try:
+                report = json.loads(eval_json_path.read_text(encoding="utf-8"))
+                m = report.get("metrics") or {}
+                if m:
+                    db.add(
+                        ModelEvaluationResult(
+                            evaluation_scope=report.get("evaluation_scope", "official_h1_holdout_20pct"),
+                            is_official=bool(report.get("is_official_evaluation", True)),
+                            model_version=report.get("model_version", "mednex-h1-v3.0.0"),
+                            dataset_source=report.get("dataset_source", "H1_OPD_Triage_Assistant"),
+                            triage_accuracy=m.get("triage_accuracy"),
+                            emergency_recall=m.get("emergency_recall"),
+                            emergency_false_negatives=m.get("emergency_false_negatives"),
+                            department_accuracy=m.get("department_accuracy"),
+                            precision_macro=m.get("precision_macro"),
+                            recall_macro=m.get("recall_macro"),
+                            f1_macro=m.get("f1_macro"),
+                            weighted_undertriage_error=m.get("weighted_undertriage_error"),
+                            abstention_rate=m.get("abstention_rate"),
+                            mean_latency_ms=report.get("mean_assessment_latency_ms"),
+                            full_report=report,
+                        )
+                    )
+                    db.commit()
+            except Exception:
+                db.rollback()
 
 
 def seed_demo_patients(db: Session) -> Dict[str, Any]:

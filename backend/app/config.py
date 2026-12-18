@@ -55,6 +55,9 @@ class Settings:
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
     GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
     GROQ_TEXT_MODEL: str = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b")
+    CONVEX_SITE_URL: str = os.getenv("MEDNEX_CONVEX_SITE_URL", "").strip().rstrip("/")
+    CONVEX_SYNC_SECRET: str = os.getenv("MEDNEX_CONVEX_SYNC_SECRET", "").strip()
+    BLOB_READ_WRITE_TOKEN: str = os.getenv("BLOB_READ_WRITE_TOKEN", os.getenv("VERCEL_BLOB_READ_WRITE_TOKEN", "")).strip()
 
 
 settings = Settings()

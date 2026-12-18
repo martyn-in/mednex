@@ -1,16 +1,50 @@
-"""Authentication and user session endpoints."""
+"""Authentication and station session endpoints (passwordless Clinician click-entry + protected Admin login)."""
 
 from __future__ import annotations
 
+import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from backend.app.auth import create_access_token, get_current_user, verify_password
+from backend.app.auth import create_access_token, get_current_user, hash_password, verify_password
 from backend.app.database import get_db
 from backend.app.models import AuditLog, UserAccount
 from backend.app.schemas import LoginRequest, LoginResponse
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+@router.post("/clinician-session", response_model=LoginResponse)
+def enter_clinician_session(db: Session = Depends(get_db)):
+    """Open the Clinician Triage Station directly on click without manual credential entry."""
+    if db.query(UserAccount).count() == 0:
+        from backend.app.demo_seed import ensure_base_records
+
+        ensure_base_records(db)
+
+    clinician = db.query(UserAccount).filter(UserAccount.username == "nurse").first()
+    if not clinician:
+        clinician = UserAccount(
+            username="nurse",
+            full_name="Clinician Triage Station",
+            role="nurse",
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            is_active=True,
+        )
+        db.add(clinician)
+        db.commit()
+        db.refresh(clinician)
+
+    if not clinician.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Clinician station is disabled.")
+
+    token = create_access_token(username=clinician.username, role="nurse", full_name=clinician.full_name)
+    return LoginResponse(
+        access_token=token,
+        username=clinician.username,
+        full_name=clinician.full_name,
+        role="nurse",
+    )
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -19,8 +53,10 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         from backend.app.demo_seed import ensure_base_records
 
         ensure_base_records(db)
-    user = db.query(UserAccount).filter(UserAccount.username == payload.username.strip()).first()
-    if not user or not verify_password(payload.password, user.password_hash):
+
+    username = payload.username.strip()
+    user = db.query(UserAccount).filter(UserAccount.username == username).first()
+    if not user or user.role == "doctor" or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",

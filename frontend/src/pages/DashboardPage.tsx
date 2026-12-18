@@ -73,7 +73,9 @@ export const DashboardPage: React.FC = () => {
           loading={loading}
           refreshing={refreshing}
           onRefresh={() => fetchOverview(true)}
-          onInspectPatient={(pid) => navigate(`/workspace/triage/${pid}`)}
+          onInspectPatient={(pid) =>
+            navigate(pid !== null && !Number.isNaN(Number(pid)) ? `/workspace/triage/${pid}` : "/workspace/triage")
+          }
           onOpenQueue={(dept) =>
             navigate(dept ? `/workspace/queue?department=${encodeURIComponent(dept)}` : "/workspace/queue")
           }

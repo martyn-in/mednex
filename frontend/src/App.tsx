@@ -57,6 +57,7 @@ export const App: React.FC = () => {
               <Route path="/about" element={<Navigate to="/" replace />} />
 
               <Route path="/workspace" element={<WorkspaceRoute><DashboardPage /></WorkspaceRoute>} />
+              <Route path="/workspace/login" element={<WorkspaceRoute><DashboardPage /></WorkspaceRoute>} />
               <Route path="/workspace/register" element={<WorkspaceRoute><RegistrationPage /></WorkspaceRoute>} />
               <Route path="/workspace/queue" element={<WorkspaceRoute><QueuePage /></WorkspaceRoute>} />
               <Route path="/workspace/triage" element={<WorkspaceRoute><TriagePage /></WorkspaceRoute>} />

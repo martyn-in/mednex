@@ -7,7 +7,7 @@ export const WorkspaceAuthModal: React.FC = () => {
   const { authModalOpen, setAuthModalOpen, login } = useAuth();
   const { notify } = useToast();
 
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -51,9 +51,9 @@ export const WorkspaceAuthModal: React.FC = () => {
             </span>
             <div>
               <h2 id="auth-modal-title" className="font-display text-lg font-bold text-[#091C26]">
-                Clinical Staff Sign-In
+                Administrator Sign-In
               </h2>
-              <p className="text-xs text-[#425864]">Authentication required for patient records and clinical actions</p>
+              <p className="text-xs text-[#425864]">Admin authentication required for system settings, exports, and rule updates</p>
             </div>
           </div>
 

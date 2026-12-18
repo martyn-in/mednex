@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -26,6 +27,8 @@ from backend.app.safety_engine import ClinicalSafetyEngine, SafetyEvaluationResu
 from ml.metrics import bayes_optimal_predict, load_cost_matrix
 from ml.text_features import MULTILINGUAL_CONCEPT_LEXICONS
 
+logger = logging.getLogger(__name__)
+
 
 class ModelRegistry:
     """Lazy-cached loader for serialized Joblib triage & department pipelines."""
@@ -46,12 +49,21 @@ class ModelRegistry:
         dept_path = settings.MODELS_DIR / "dept_model.joblib"
         manifest_path = settings.MODELS_DIR / "model_manifest.json"
         if h1_path.exists():
-            self.h1_stack = joblib.load(h1_path)
+            try:
+                self.h1_stack = joblib.load(h1_path)
+            except Exception as exc:
+                logger.exception("Failed to load h1_stack model bundle from %s: %s", h1_path, exc)
+                self.h1_stack = None
         else:
             self.h1_stack = None
         if triage_path.exists() and dept_path.exists():
-            self.triage_bundle = joblib.load(triage_path)
-            self.dept_bundle = joblib.load(dept_path)
+            try:
+                self.triage_bundle = joblib.load(triage_path)
+                self.dept_bundle = joblib.load(dept_path)
+            except Exception as exc:
+                logger.exception("Failed to load triage/dept bundles: %s", exc)
+                self.triage_bundle = None
+                self.dept_bundle = None
         else:
             self.triage_bundle = None
             self.dept_bundle = None

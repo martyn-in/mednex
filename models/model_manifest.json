@@ -1,10 +1,10 @@
 {
-  "model_version": "mednex-h1-v2.1.0",
-  "trained_at": "2026-12-18T06:38:29.248358+00:00",
+  "model_version": "mednex-h1-v3.0.0",
+  "trained_at": "2026-12-18T09:06:26.500096+00:00",
   "dataset_source": "official_h1_21455",
   "is_official_dataset": true,
-  "selected_triage_algorithm": "MedNex Hybrid (Calibrated LogisticRegression + HistGradientBoosting + Primer Safety Layer)",
-  "selected_department_algorithm": "LogisticRegression + Primer Age/Emergency Routing",
+  "selected_triage_algorithm": "MedNex Full Stacked Ensemble v3.0 (Sparse Multinomial LR + Stage-2 HistGradientBoosting + ExtraTrees + Neural MLP + Official Primer Safety Layer)",
+  "selected_department_algorithm": "Specialty-Isolated Stacked Ensemble (Sparse LR + HGB + MLP + Primer Age/Sex/Emergency Routing)",
   "departments": [
     "Emergency/Casualty",
     "General Medicine",
@@ -52,6 +52,7 @@
     "RF_EYE_EMERGENCY",
     "RF_BURNS_MAJOR"
   ],
-  "official_holdout_primary_score": 0.869286,
-  "official_holdout_emergency_recall": 0.947368
+  "official_holdout_primary_score": 0.922191,
+  "official_holdout_emergency_recall": 0.976608,
+  "model_artifact_mb": 20.29
 }

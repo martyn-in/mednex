@@ -449,7 +449,13 @@ export const DepartmentsPage: React.FC = () => {
                       <td className="py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => navigate(`/workspace/triage/${item.patient_id}`)}
+                          onClick={() =>
+                            navigate(
+                              item.patient_id !== null && !Number.isNaN(Number(item.patient_id))
+                                ? `/workspace/triage/${item.patient_id}`
+                                : "/workspace/triage",
+                            )
+                          }
                           className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
                         >
                           <Stethoscope className="h-3 w-3" aria-hidden="true" />

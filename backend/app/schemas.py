@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
+
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _sanitize_text(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    return CONTROL_CHARS_RE.sub("", v)
 
 
 class LoginRequest(BaseModel):
@@ -46,34 +55,55 @@ class PatientCreateRequest(BaseModel):
     @field_validator("chief_complaint", "display_name")
     @classmethod
     def _strip_non_empty(cls, v: str) -> str:
-        cleaned = v.strip()
+        cleaned = (_sanitize_text(v) or "").strip()
         if not cleaned:
             raise ValueError("Field cannot be blank or whitespace only.")
         return cleaned
+
+    @field_validator("known_conditions", "current_medications", "additional_observations", mode="before")
+    @classmethod
+    def _sanitize_optional_texts(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        return _sanitize_text(str(v)) or ""
 
 
 class TriageRequest(BaseModel):
     patient_id: Optional[int] = None
     intake_record_id: Optional[int] = None
     # Allow direct stateless triage preview/execution if patient_id not supplied
-    display_name: Optional[str] = "Walk-in Outpatient"
-    age: Optional[int] = None
+    display_name: Optional[str] = Field(default="Walk-in Outpatient", max_length=120)
+    age: Optional[int] = Field(default=None, ge=0, le=120)
     age_months: Optional[int] = Field(default=None, ge=0, le=24)
     sex: Literal["male", "female", "other", "unknown"] = "unknown"
     pregnant: Optional[str] = Field(default="", max_length=16)
     arrival_mode: str = Field(default="walk-in", max_length=32)
-    chief_complaint: Optional[str] = None
-    symptom_duration_hours: Optional[float] = None
+    chief_complaint: Optional[str] = Field(default=None, max_length=2000)
+    symptom_duration_hours: Optional[float] = Field(default=None, ge=0, le=87600)
     systolic_bp: Optional[float] = None
     diastolic_bp: Optional[float] = None
     pulse_rate: Optional[float] = None
     temperature: Optional[float] = None
-    temperature_unit: Optional[str] = None
+    temperature_unit: Optional[str] = Field(default=None, max_length=16)
     spo2: Optional[float] = None
-    known_conditions: str = ""
-    current_medications: str = ""
-    additional_observations: str = ""
+    known_conditions: str = Field(default="", max_length=1000)
+    current_medications: str = Field(default="", max_length=1000)
+    additional_observations: str = Field(default="", max_length=2000)
     persist: bool = True
+
+    @field_validator("display_name", "chief_complaint", mode="before")
+    @classmethod
+    def _sanitize_triage_opt(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        return _sanitize_text(str(v))
+
+    @field_validator("known_conditions", "current_medications", "additional_observations", mode="before")
+    @classmethod
+    def _sanitize_triage_str(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        return _sanitize_text(str(v)) or ""
 
 
 class ClinicalReviewRequest(BaseModel):

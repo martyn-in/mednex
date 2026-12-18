@@ -10,6 +10,7 @@ from sqlalchemy import desc, text
 from sqlalchemy.orm import Session
 
 from backend.app.auth import require_roles
+from backend.app.cloud_sync import get_persistence_mode
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.demo_seed import DEMO_SCENARIOS, reset_all_demo_data
@@ -44,6 +45,7 @@ def health_check(db: Session = Depends(get_db)):
         "app_name": settings.APP_NAME,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "database_connected": db_ok,
+        "database_persistence": get_persistence_mode(),
         "ml_models_loaded": bool(model_registry.h1_stack or (model_registry.triage_bundle and model_registry.dept_bundle)),
         "model_version": model_registry.manifest.get("model_version") if model_registry.manifest else "untrained",
         "dataset_source": model_registry.manifest.get("dataset_source") if model_registry.manifest else "none",
@@ -157,8 +159,24 @@ def import_official_rules(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(require_roles(["admin"])),
 ):
-    if "escalation_rules" not in payload or "rule_set_version" not in payload:
-        raise HTTPException(status_code=422, detail="Invalid clinical rubric JSON: requires 'rule_set_version' and 'escalation_rules'.")
+    if len(json.dumps(payload)) > 262144:
+        raise HTTPException(status_code=422, detail="Clinical rubric payload exceeds 256 KB limit.")
+    version = payload.get("rule_set_version")
+    rules_list = payload.get("escalation_rules")
+    if not isinstance(version, str) or not version.strip() or len(version.strip()) > 64:
+        raise HTTPException(status_code=422, detail="Invalid clinical rubric JSON: 'rule_set_version' must be a non-empty string (<= 64 chars).")
+    if not isinstance(rules_list, list) or len(rules_list) > 200:
+        raise HTTPException(status_code=422, detail="Invalid clinical rubric JSON: 'escalation_rules' must be a list of <= 200 rule objects.")
+    for idx, rule in enumerate(rules_list):
+        if (
+            not isinstance(rule, dict)
+            or not isinstance(rule.get("rule_id"), str)
+            or not rule["rule_id"].strip()
+            or not isinstance(rule.get("name"), str)
+            or not rule["name"].strip()
+        ):
+            raise HTTPException(status_code=422, detail=f"Invalid escalation rule at index {idx}: requires non-empty string 'rule_id' and 'name'.")
+
     target_path = (
         settings.DATA_DIR / "official_rubric.json"
         if settings.IS_VERCEL
@@ -174,13 +192,13 @@ def import_official_rules(
             actor_role=user.role,
             action="clinical_rules_imported",
             entity_type="rules",
-            entity_id=str(payload.get("rule_set_version")),
+            entity_id=version.strip(),
             after_state={"is_official_rubric": payload.get("is_official_rubric", True)},
-            details=f"Imported clinical ruleset {payload.get('rule_set_version')}.",
+            details=f"Imported clinical ruleset {version.strip()}.",
         )
     )
     db.commit()
-    return {"status": "imported", "rule_set_version": payload.get("rule_set_version")}
+    return {"status": "imported", "rule_set_version": version.strip()}
 
 
 @router.get("/export/patients")
@@ -215,6 +233,21 @@ def export_patients_json(
     return {"exported_at": datetime.now(timezone.utc).isoformat(), "count": len(exported), "records": exported}
 
 
+def _opt_float(val: Any, field_name: str, row_idx: int) -> Optional[float]:
+    if val is None or val == "":
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Record #{row_idx}: invalid numeric value for '{field_name}'.") from exc
+    return num
+
+
+def _opt_int(val: Any, field_name: str, row_idx: int) -> Optional[int]:
+    num = _opt_float(val, field_name, row_idx)
+    return None if num is None else int(round(num))
+
+
 @router.post("/import/patients")
 def import_patients_json(
     records: List[Dict[str, Any]] = Body(...),
@@ -224,15 +257,17 @@ def import_patients_json(
     if not isinstance(records, list) or len(records) == 0:
         raise HTTPException(status_code=422, detail="Provide a non-empty JSON array of synthetic patient intake records.")
     imported = 0
-    for rec in records[:100]:
-        complaint = str(rec.get("chief_complaint") or "").strip()
+    for idx, rec in enumerate(records[:100], start=1):
+        if not isinstance(rec, dict):
+            raise HTTPException(status_code=422, detail=f"Record #{idx} must be a JSON object.")
+        complaint = str(rec.get("chief_complaint") or "").strip()[:2000]
         if not complaint:
             continue
         p = Patient(
             patient_code=next_patient_code(db),
-            display_name=str(rec.get("display_name") or f"Outpatient #{imported + 1}"),
-            age=rec.get("age"),
-            sex=str(rec.get("sex") or "unknown").lower(),
+            display_name=str(rec.get("display_name") or f"Outpatient #{imported + 1}").strip()[:120],
+            age=_opt_int(rec.get("age"), "age", idx),
+            sex=str(rec.get("sex") or "unknown").lower()[:24],
             is_synthetic=True,
         )
         db.add(p)
@@ -241,22 +276,25 @@ def import_patients_json(
             patient_id=p.id,
             chief_complaint=complaint,
             detected_languages=detect_complaint_languages(complaint),
-            symptom_duration_hours=rec.get("symptom_duration_hours"),
-            systolic_bp=rec.get("systolic_bp"),
-            diastolic_bp=rec.get("diastolic_bp"),
-            pulse_rate=rec.get("pulse_rate"),
-            temperature=rec.get("temperature"),
-            temperature_unit=str(rec.get("temperature_unit") or ""),
-            spo2=rec.get("spo2"),
-            known_conditions=str(rec.get("known_conditions") or ""),
-            current_medications=str(rec.get("current_medications") or ""),
-            additional_observations=str(rec.get("additional_observations") or "Imported patient record"),
+            symptom_duration_hours=_opt_float(rec.get("symptom_duration_hours"), "symptom_duration_hours", idx),
+            systolic_bp=_opt_float(rec.get("systolic_bp"), "systolic_bp", idx),
+            diastolic_bp=_opt_float(rec.get("diastolic_bp"), "diastolic_bp", idx),
+            pulse_rate=_opt_float(rec.get("pulse_rate"), "pulse_rate", idx),
+            temperature=_opt_float(rec.get("temperature"), "temperature", idx),
+            temperature_unit=str(rec.get("temperature_unit") or "")[:16],
+            spo2=_opt_float(rec.get("spo2"), "spo2", idx),
+            known_conditions=str(rec.get("known_conditions") or "")[:1000],
+            current_medications=str(rec.get("current_medications") or "")[:1000],
+            additional_observations=str(rec.get("additional_observations") or "Imported patient record")[:2000],
         )
         db.add(intake)
         db.flush()
         result = run_triage_inference(rec)
         persist_triage_assessment(db, p, intake, result, actor_username=user.username, actor_role=user.role)
         imported += 1
+
+    if imported == 0:
+        raise HTTPException(status_code=422, detail="No valid records found (each record requires non-empty 'chief_complaint').")
 
     db.add(
         AuditLog(

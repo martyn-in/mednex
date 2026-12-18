@@ -11,7 +11,9 @@ export const QueuePage: React.FC = () => {
     <div className="liquid-glass-solid rounded-[28px] p-5 sm:p-8">
       <QueuePanel
         initialDeptFilter={deptParam}
-        onInspectAssessment={(pid) => navigate(`/workspace/triage/${pid}`)}
+        onInspectAssessment={(pid) =>
+          navigate(pid !== null && !Number.isNaN(Number(pid)) ? `/workspace/triage/${pid}` : "/workspace/triage")
+        }
         onQueueUpdated={() => {}}
       />
     </div>

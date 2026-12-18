@@ -5,6 +5,7 @@ import type { AuthSession, UserRole } from "../types/mednex";
 interface AuthContextValue {
   session: AuthSession | null;
   login: (username: string, password: string) => Promise<AuthSession>;
+  enterClinicianWorkspace: () => Promise<AuthSession>;
   logout: () => void;
   authModalOpen: boolean;
   setAuthModalOpen: (v: boolean) => void;
@@ -15,6 +16,9 @@ const AuthContext = createContext<AuthContextValue>({
   login: async () => {
     throw new Error("AuthProvider not mounted");
   },
+  enterClinicianWorkspace: async () => {
+    throw new Error("AuthProvider not mounted");
+  },
   logout: () => {},
   authModalOpen: false,
   setAuthModalOpen: () => {},
@@ -23,19 +27,43 @@ const AuthContext = createContext<AuthContextValue>({
 export const useAuth = () => useContext(AuthContext);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [session, setSession] = useState<AuthSession | null>(() => getStoredSession());
+  const [session, setSession] = useState<AuthSession | null>(() => {
+    const s = getStoredSession();
+    // Permanently invalidate any legacy doctor session stored in browser
+    if (s && s.role === "doctor") {
+      storeSession(null);
+      return null;
+    }
+    return s;
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   useEffect(() => {
     if (!session) return;
-    api.get<{ username: string; role: UserRole; full_name: string }>("/api/auth/me").catch(() => {
-      storeSession(null);
-      setSession(null);
-    });
+    api
+      .get<{ username: string; role: UserRole; full_name: string }>("/api/auth/me")
+      .then((me) => {
+        if (me.role === "doctor") {
+          storeSession(null);
+          setSession(null);
+        }
+      })
+      .catch(() => {
+        storeSession(null);
+        setSession(null);
+      });
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await api.post<AuthSession>("/api/auth/login", { username, password });
+    storeSession(res);
+    setSession(res);
+    setAuthModalOpen(false);
+    return res;
+  }, []);
+
+  const enterClinicianWorkspace = useCallback(async () => {
+    const res = await api.post<AuthSession>("/api/auth/clinician-session", {});
     storeSession(res);
     setSession(res);
     setAuthModalOpen(false);
@@ -48,7 +76,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   return (
-    <AuthContext.Provider value={{ session, login, logout, authModalOpen, setAuthModalOpen }}>
+    <AuthContext.Provider
+      value={{ session, login, enterClinicianWorkspace, logout, authModalOpen, setAuthModalOpen }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, Upload } from "lucide-react";
+import { CheckCircle2, Download, RotateCcw, Upload } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { CardSkeleton, TableSkeleton } from "../components/Skeletons";
 import { useAuth } from "../components/AuthContext";
@@ -8,6 +8,7 @@ import { useToast } from "../components/ToastProvider";
 interface HealthResponse {
   status: string;
   database_connected: boolean;
+  database_persistence?: string;
   ml_models_loaded: boolean;
   model_version: string;
   rule_version: string;
@@ -117,6 +118,21 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleResetDemo = async () => {
+    if (!session || session.role !== "admin") {
+      notify("warning", "Admin role required");
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      const res = await api.post<{ seeded_patients: number }>("/api/demo/reset");
+      notify("success", "Demo data reset", `Loaded ${res.seeded_patients} synthetic patients.`);
+      loadAll();
+    } catch (err) {
+      notify("error", "Reset failed", err instanceof ApiError ? err.message : undefined);
+    }
+  };
+
   const handleImportRubric = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session || session.role !== "admin") {
@@ -166,14 +182,24 @@ export const SettingsPage: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/75 pb-5">
         <h1 className="font-display text-2xl font-bold text-[#091C26]">Settings, Rules & Audit</h1>
 
-        <button
-          type="button"
-          onClick={handleExport}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 px-4 py-2 text-xs font-semibold text-[#091C26] min-h-[40px]"
-        >
-          <Download className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-          <span>Export JSON</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleResetDemo}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[40px]"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+            <span>Reset Demo Scenarios</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[40px]"
+          >
+            <Download className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+            <span>Export JSON</span>
+          </button>
+        </div>
       </div>
 
       <div role="tablist" className="inline-flex rounded-full bg-[#D5DFE5]/60 p-1">
@@ -203,7 +229,7 @@ export const SettingsPage: React.FC = () => {
 
       {tab === "rules" ? (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 p-4">
               <p className="text-[#425864]">ML Pipeline</p>
               <p className="font-semibold text-[#075E63] mt-1 flex items-center gap-1.5 text-sm">
@@ -218,6 +244,12 @@ export const SettingsPage: React.FC = () => {
             <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 p-4">
               <p className="text-[#425864]">Clinical Rule Set</p>
               <p className="font-semibold text-[#091C26] mt-1 text-sm">{health.rule_version}</p>
+            </div>
+            <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 p-4">
+              <p className="text-[#425864]">Database Sync</p>
+              <p className="font-semibold text-[#075E63] mt-1 text-sm">
+                {(health.database_persistence || "sqlite").replace(/_/g, " ")}
+              </p>
             </div>
           </div>
 

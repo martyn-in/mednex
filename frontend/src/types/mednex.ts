@@ -38,13 +38,13 @@ export interface TriageAssessment {
 
 export interface QueueItem {
   id: number;
-  patient_id: number;
+  patient_id: number | null;
   patient_code: string;
   display_name: string;
   age: number | null;
   sex: string;
   token_number: string;
-  assessment_id: number;
+  assessment_id: number | null;
   confirmed_priority: number | null;
   preliminary_priority: number | null;
   recommended_department: string;
@@ -77,8 +77,8 @@ export interface QueueItem {
 
 export interface EscalationAlertItem {
   id: number;
-  patient_id: number;
-  assessment_id: number;
+  patient_id: number | null;
+  assessment_id: number | null;
   rule_id: string | null;
   alert_type: string;
   severity: "critical" | "high" | "warning";

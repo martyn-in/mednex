@@ -58,11 +58,24 @@ def test_rbac_enforcement(client: TestClient):
     assert client.get("/api/export/patients").status_code == 401
     assert client.post("/api/voice/transcribe").status_code == 401
 
-    # Unauthenticated queue query redacts patient names and clinical complaints
+    # Unauthenticated queue query redacts patient IDs, names, and clinical complaints (F-04)
     anon_q = client.get("/api/queue").json()["items"]
     if anon_q:
         assert anon_q[0]["patient_code"] == "PROTECTED"
+        assert anon_q[0]["patient_id"] is None
+        assert anon_q[0]["assessment_id"] is None
         assert "Sign in required" in anon_q[0]["chief_complaint"]
+
+    # Passwordless Clinician click-entry opens role='nurse' workspace and rejects admin-only endpoints
+    clin = client.post("/api/auth/clinician-session")
+    assert clin.status_code == 200
+    assert clin.json()["role"] == "nurse"
+    clin_hdr = {"Authorization": f"Bearer {clin.json()['access_token']}"}
+    assert client.get("/api/export/patients", headers=clin_hdr).status_code == 403
+
+    # Legacy doctor login is permanently disabled
+    doc_attempt = client.post("/api/auth/login", json={"username": "doctor", "password": "MedNex@2"})
+    assert doc_attempt.status_code == 401
 
     # Nurse can register patient, but cannot modify department configuration or export PHI (403)
     nurse_hdr = _login(client, "nurse", os.environ["MEDNEX_NURSE_PASSWORD"])
@@ -242,7 +255,7 @@ def test_voice_transcribe_endpoint_with_domain_normalization(client: TestClient,
         "/api/voice/transcribe",
         headers=nurse_hdr,
         data={"language": "en"},
-        files={"audio": ("complaint.webm", b"RIFF0000WAVEdata", "audio/webm")},
+        files={"audio": ("complaint.webm", b"RIFF0000WAVEdata" + b"\x00" * 48, "audio/webm")},
     )
     assert resp.status_code == 200
     body = resp.json()
@@ -251,3 +264,29 @@ def test_voice_transcribe_endpoint_with_domain_normalization(client: TestClient,
     assert body["correction_applied"] is True
     assert captured["whisper_data"]["language"] == "en"
     assert "high fever" in captured["whisper_data"]["prompt"].lower()
+
+    # F-08: Disallowed non-audio upload rejected with structured 422
+    bad_up = client.post(
+        "/api/voice/transcribe",
+        headers=nurse_hdr,
+        files={"audio": ("script.txt", b"alert(1)" * 10, "text/plain")},
+    )
+    assert bad_up.status_code == 422
+
+    # F-07: PII scrubbing before outbound LLM preserves fever symptoms while removing identifiers
+    scrubbed = voice_router.scrub_pii_for_llm(
+        "My name is Rajesh Kumar phone 9876543210 email rajesh@example.com high fever 103 since 2 days"
+    )
+    assert "Rajesh" not in scrubbed
+    assert "9876543210" not in scrubbed
+    assert "rajesh@example.com" not in scrubbed
+    assert "high fever 103 since 2 days" in scrubbed.lower()
+
+    # F-08: Malformed JSON rules import rejected cleanly
+    admin_hdr = _login(client, "admin", os.environ["MEDNEX_ADMIN_PASSWORD"])
+    bad_rule = client.post(
+        "/api/rules/import",
+        headers=admin_hdr,
+        json={"rule_set_version": "bad", "escalation_rules": [{"wrong_key": 1}]},
+    )
+    assert bad_rule.status_code == 422

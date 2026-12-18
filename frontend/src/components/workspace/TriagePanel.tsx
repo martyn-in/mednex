@@ -13,6 +13,7 @@ import { PriorityBadge } from "../PriorityBadge";
 import { CardSkeleton, TableSkeleton } from "../Skeletons";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
+import type { RegisteredPatientResponse } from "./RegistrationPanel";
 import type { DepartmentItem, TriageAssessment } from "../../types/mednex";
 
 interface PatientSummary {
@@ -62,11 +63,45 @@ const VitalBox: React.FC<{ label: string; value: string; missing?: boolean }> = 
   </div>
 );
 
+function buildFallbackDetail(reg: RegisteredPatientResponse): PatientDetailPayload {
+  const snap = reg.intakeSnapshot;
+  const a = (reg.assessment || {}) as TriageAssessment;
+  return {
+    patient: {
+      id: reg.patient.id,
+      patient_code: reg.patient.patient_code,
+      display_name: reg.patient.display_name,
+      age: reg.patient.age,
+      sex: reg.patient.sex,
+    },
+    intake_records: [
+      {
+        id: reg.intake_record_id || 1,
+        chief_complaint: snap?.chief_complaint || "",
+        detected_languages: snap?.detected_languages || [],
+        symptom_duration_hours: snap?.symptom_duration_hours ?? null,
+        systolic_bp: snap?.systolic_bp ?? null,
+        diastolic_bp: snap?.diastolic_bp ?? null,
+        pulse_rate: snap?.pulse_rate ?? null,
+        temperature: snap?.temperature ?? null,
+        temperature_unit: snap?.temperature_unit ?? null,
+        spo2: snap?.spo2 ?? null,
+        known_conditions: snap?.known_conditions || "",
+        current_medications: snap?.current_medications || "",
+        additional_observations: snap?.additional_observations || "",
+      },
+    ],
+    assessments: reg.assessment ? [a] : [],
+    reviews: [],
+  };
+}
+
 export const TriagePanel: React.FC<{
   selectedPatientId: number | null;
+  initialRegisteredPayload?: RegisteredPatientResponse | null;
   onSelectPatientId: (id: number) => void;
   onReviewCompleted: () => void;
-}> = ({ selectedPatientId, onSelectPatientId, onReviewCompleted }) => {
+}> = ({ selectedPatientId, initialRegisteredPayload = null, onSelectPatientId, onReviewCompleted }) => {
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
 
@@ -93,20 +128,53 @@ export const TriagePanel: React.FC<{
         api.get<{ items: PatientSummary[] }>("/api/patients?limit=100"),
         api.get<{ items: DepartmentItem[] }>("/api/departments"),
       ]);
-      setPatients(pRes.items);
       setDepartments(dRes.items);
 
-      const targetId = selectedPatientId ?? pRes.items[0]?.id ?? null;
+      let fallbackReg: RegisteredPatientResponse | null = initialRegisteredPayload;
+      if (!fallbackReg && selectedPatientId) {
+        try {
+          const cached = sessionStorage.getItem(`mednex_recent_patient_${selectedPatientId}`);
+          if (cached) fallbackReg = JSON.parse(cached) as RegisteredPatientResponse;
+        } catch {
+          fallbackReg = null;
+        }
+      }
+
+      const items = [...pRes.items];
+      if (fallbackReg && !items.some((p) => p.id === fallbackReg?.patient.id)) {
+        items.unshift({
+          id: fallbackReg.patient.id,
+          patient_code: fallbackReg.patient.patient_code,
+          display_name: fallbackReg.patient.display_name,
+        });
+      }
+      setPatients(items);
+
+      const targetId = selectedPatientId ?? items[0]?.id ?? null;
       if (targetId) {
         if (targetId !== selectedPatientId) {
           onSelectPatientId(targetId);
         }
-        const det = await api.get<PatientDetailPayload>(`/api/patients/${targetId}`);
-        setDetail(det);
-        const latestA = det.assessments[0];
-        if (latestA) {
-          setReviewLevel(latestA.preliminary_triage_level ?? 3);
-          setReviewDept(latestA.recommended_department || "General Medicine");
+        try {
+          const det = await api.get<PatientDetailPayload>(`/api/patients/${targetId}`);
+          setDetail(det);
+          const latestA = det.assessments[0];
+          if (latestA) {
+            setReviewLevel(latestA.preliminary_triage_level ?? 3);
+            setReviewDept(latestA.recommended_department || "General Medicine");
+          }
+        } catch (err) {
+          if (fallbackReg && fallbackReg.patient.id === targetId && fallbackReg.assessment) {
+            const det = buildFallbackDetail(fallbackReg);
+            setDetail(det);
+            const latestA = det.assessments[0];
+            if (latestA) {
+              setReviewLevel(latestA.preliminary_triage_level ?? 3);
+              setReviewDept(latestA.recommended_department || "General Medicine");
+            }
+          } else {
+            throw err;
+          }
         }
       }
     } catch {
@@ -114,7 +182,7 @@ export const TriagePanel: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [session, selectedPatientId, onSelectPatientId, notify]);
+  }, [session, selectedPatientId, initialRegisteredPayload, onSelectPatientId, notify]);
 
   useEffect(() => {
     loadBase();
@@ -122,7 +190,7 @@ export const TriagePanel: React.FC<{
 
   const handleReviewAction = async (action: "confirmed" | "corrected" | "referred_immediate") => {
     if (!session) {
-      notify("warning", "Sign in required", "Sign in as Nurse, Doctor, or Admin to confirm assessments.");
+      notify("warning", "Clinician session required", "Open Clinician or Admin access to confirm assessments.");
       setAuthModalOpen(true);
       return;
     }

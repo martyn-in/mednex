@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend.app.cloud_sync import hydrate_db_from_cloud, is_cloud_sync_enabled, push_db_to_cloud
 from backend.app.config import settings
 from backend.app.database import Base, SessionLocal, engine
 from backend.app.demo_seed import ensure_base_records, seed_demo_patients
@@ -23,9 +24,13 @@ async def lifespan(app: FastAPI):
     model_registry.load()
     db = SessionLocal()
     try:
+        if is_cloud_sync_enabled():
+            hydrate_db_from_cloud(db)
         ensure_base_records(db)
         if settings.SEED_DEMO_ON_STARTUP and db.query(Patient).count() == 0:
             seed_demo_patients(db)
+        if is_cloud_sync_enabled():
+            push_db_to_cloud(db, source="startup")
     finally:
         db.close()
     yield
@@ -46,12 +51,35 @@ app = FastAPI(
 
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
+    path = request.url.path
+    sync_needed = is_cloud_sync_enabled() and path.startswith("/api/")
+    if sync_needed and path not in ("/api/voice/transcribe", "/api/simulation", "/api/health"):
+        db = SessionLocal()
+        try:
+            hydrate_db_from_cloud(db)
+            ensure_base_records(db)
+        finally:
+            db.close()
+
     response = await call_next(request)
+
+    if (
+        sync_needed
+        and request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and response.status_code < 400
+        and path not in ("/api/auth/login", "/api/auth/clinician-session", "/api/simulation", "/api/voice/transcribe")
+    ):
+        db = SessionLocal()
+        try:
+            push_db_to_cloud(db, source=path)
+        finally:
+            db.close()
+
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
-    if request.url.path.startswith("/api/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         response.headers["Pragma"] = "no-cache"
     return response

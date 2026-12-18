@@ -46,8 +46,35 @@ const EMPTY_FORM: FormState = {
   additional_observations: "",
 };
 
+export interface RegisteredPatientResponse {
+  patient: {
+    id: number;
+    patient_code: string;
+    display_name: string;
+    age: number | null;
+    sex: string;
+  };
+  intake_record_id: number;
+  assessment?: Record<string, any> | null;
+  queue_entry?: { token_number: string; status?: string; confirmed_priority?: number | null; preliminary_priority?: number | null; recommended_department?: string; confirmed_department?: string | null } | null;
+  intakeSnapshot?: {
+    chief_complaint: string;
+    detected_languages: string[];
+    symptom_duration_hours: number | null;
+    systolic_bp: number | null;
+    diastolic_bp: number | null;
+    pulse_rate: number | null;
+    temperature: number | null;
+    temperature_unit: string | null;
+    spo2: number | null;
+    known_conditions: string;
+    current_medications: string;
+    additional_observations: string;
+  };
+}
+
 export const RegistrationPanel: React.FC<{
-  onRegistered: (patientId: number) => void;
+  onRegistered: (patientId: number, payload?: RegisteredPatientResponse) => void;
 }> = ({ onRegistered }) => {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -147,7 +174,7 @@ export const RegistrationPanel: React.FC<{
     e.target.value = "";
     if (!file) return;
     if (!session) {
-      notify("warning", "Sign in required", "Sign in as Nurse, Doctor, or Admin to use voice intake.");
+      notify("warning", "Clinician session required", "Open Clinician or Admin workspace to use voice intake.");
       setAuthModalOpen(true);
       return;
     }
@@ -156,7 +183,7 @@ export const RegistrationPanel: React.FC<{
 
   const handleToggleVoice = async () => {
     if (!session) {
-      notify("warning", "Sign in required", "Sign in as Nurse, Doctor, or Admin to use voice intake.");
+      notify("warning", "Clinician session required", "Open Clinician or Admin workspace to use voice intake.");
       setAuthModalOpen(true);
       return;
     }
@@ -237,47 +264,79 @@ export const RegistrationPanel: React.FC<{
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session) {
-      notify("warning", "Sign in required", "Sign in as Nurse, Doctor, or Admin to register a patient.");
+      notify("warning", "Clinician session required", "Open Clinician or Admin workspace to register a patient.");
       setAuthModalOpen(true);
       return;
     }
 
+    if (!form.chief_complaint.trim()) {
+      notify("warning", "Chief complaint required", "Speak or enter the patient's main symptom before submitting.");
+      document.getElementById("ws-pt-complaint")?.focus();
+      return;
+    }
+
+    const effectiveName = form.display_name.trim() || "Walk-in Outpatient";
+    const intakeSnapshot = {
+      chief_complaint: form.chief_complaint.trim(),
+      detected_languages: [] as string[],
+      symptom_duration_hours: toOptNum(form.symptom_duration_hours),
+      systolic_bp: toOptNum(form.systolic_bp),
+      diastolic_bp: toOptNum(form.diastolic_bp),
+      pulse_rate: toOptNum(form.pulse_rate),
+      temperature: toOptNum(form.temperature),
+      temperature_unit: form.temperature_unit,
+      spo2: toOptNum(form.spo2),
+      known_conditions: form.known_conditions.trim(),
+      current_medications: form.current_medications.trim(),
+      additional_observations: form.additional_observations.trim(),
+    };
+
     setSubmitting(true);
     try {
-      const res = await api.post<{
-        patient: { id: number; patient_code: string };
-        queue_entry?: { token_number: string };
-      }>("/api/patients", {
+      const res = await api.post<RegisteredPatientResponse>("/api/patients", {
         patient_code: form.patient_code.trim() || null,
-        display_name: form.display_name.trim(),
+        display_name: effectiveName,
         age: toOptNum(form.age) !== null ? Math.round(Number(form.age)) : null,
         age_months: toOptNum(form.age_months) !== null ? Math.round(Number(form.age_months)) : null,
         sex: form.sex,
         pregnant: form.sex === "female" ? form.pregnant : "",
         arrival_mode: form.arrival_mode,
-        chief_complaint: form.chief_complaint.trim(),
-        symptom_duration_hours: toOptNum(form.symptom_duration_hours),
-        systolic_bp: toOptNum(form.systolic_bp),
-        diastolic_bp: toOptNum(form.diastolic_bp),
-        pulse_rate: toOptNum(form.pulse_rate),
-        temperature: toOptNum(form.temperature),
-        temperature_unit: form.temperature_unit,
-        spo2: toOptNum(form.spo2),
-        known_conditions: form.known_conditions.trim(),
-        current_medications: form.current_medications.trim(),
-        additional_observations: form.additional_observations.trim(),
+        chief_complaint: intakeSnapshot.chief_complaint,
+        symptom_duration_hours: intakeSnapshot.symptom_duration_hours,
+        systolic_bp: intakeSnapshot.systolic_bp,
+        diastolic_bp: intakeSnapshot.diastolic_bp,
+        pulse_rate: intakeSnapshot.pulse_rate,
+        temperature: intakeSnapshot.temperature,
+        temperature_unit: intakeSnapshot.temperature_unit,
+        spo2: intakeSnapshot.spo2,
+        known_conditions: intakeSnapshot.known_conditions,
+        current_medications: intakeSnapshot.current_medications,
+        additional_observations: intakeSnapshot.additional_observations,
         is_demo_scenario: false,
         demo_scenario_key: null,
         run_triage_immediately: true,
       });
 
+      const fullPayload: RegisteredPatientResponse = {
+        ...res,
+        intakeSnapshot: {
+          ...intakeSnapshot,
+          detected_languages: (res.patient as any)?.detected_languages || [],
+        },
+      };
+      try {
+        sessionStorage.setItem(`mednex_recent_patient_${res.patient.id}`, JSON.stringify(fullPayload));
+      } catch {
+        // ignore storage quota errors
+      }
+
       notify(
         "success",
         `Registered ${res.patient.patient_code}`,
-        res.queue_entry ? `Token ${res.queue_entry.token_number} ready for clinician review.` : undefined
+        res.queue_entry ? `Token ${res.queue_entry.token_number} ready for clinical assessment.` : undefined
       );
       setForm(EMPTY_FORM);
-      onRegistered(res.patient.id);
+      onRegistered(res.patient.id, fullPayload);
     } catch (err) {
       notify("error", "Registration failed", err instanceof ApiError ? err.message : undefined);
     } finally {
@@ -298,14 +357,49 @@ export const RegistrationPanel: React.FC<{
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setForm(EMPTY_FORM)}
-          className="rounded-full border border-[#D5DFE5] bg-white/85 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] self-start sm:self-auto min-h-[40px]"
-        >
-          Clear Form
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() =>
+              setForm({
+                ...EMPTY_FORM,
+                display_name: "Priya Devi (Synthetic)",
+                age: "29",
+                sex: "female",
+                pregnant: "N",
+                chief_complaint: "High fever with chills and headache since yesterday",
+                symptom_duration_hours: "24",
+                temperature: "102.4",
+                temperature_unit: "F",
+                pulse_rate: "104",
+              })
+            }
+            className="rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-3.5 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[38px]"
+          >
+            Fill High Fever Demo
+          </button>
+          <button
+            type="button"
+            onClick={() => setForm(EMPTY_FORM)}
+            className="rounded-full border border-[#D5DFE5] bg-white/85 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[38px]"
+          >
+            Clear Form
+          </button>
+        </div>
       </div>
+
+      {!session && (
+        <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-950">
+          <span>Open Clinician or Admin access to submit patient registrations and voice triage.</span>
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            className="rounded-full bg-[#091C26] text-white px-4 py-1.5 text-xs font-semibold hover:bg-[#075E63] min-h-[34px]"
+          >
+            Sign In
+          </button>
+        </div>
+      )}
 
       {inlineWarnings.length > 0 && (
         <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 space-y-1">
@@ -343,13 +437,12 @@ export const RegistrationPanel: React.FC<{
 
             <div className="lg:col-span-4">
               <label htmlFor="ws-pt-name" className="block text-xs font-semibold text-[#091C26] mb-1.5">
-                Patient Name *
+                Patient Name (Optional)
               </label>
               <input
                 id="ws-pt-name"
                 type="text"
-                required
-                placeholder="Full name"
+                placeholder="Full name (auto-named if blank)"
                 value={form.display_name}
                 onChange={(e) => setForm({ ...form, display_name: e.target.value })}
                 className="w-full rounded-xl border border-[#D5DFE5] bg-white/90 px-3 py-2.5 text-sm min-h-[44px]"

@@ -24,15 +24,16 @@ import { MedNexLogo } from "./MedNexLogo";
 import { useAuth } from "./AuthContext";
 import { useToast } from "./ToastProvider";
 import { WorkspaceAuthModal } from "./workspace/WorkspaceAuthModal";
+import { WorkspaceRoleGate } from "./workspace/WorkspaceRoleGate";
 import type { EscalationAlertItem } from "../types/mednex";
 
 const NAV_ITEMS = [
-  { label: "Overview", to: "/workspace", icon: LayoutDashboard, end: true, roles: ["nurse", "doctor", "admin"] },
+  { label: "Overview", to: "/workspace", icon: LayoutDashboard, end: true, roles: ["nurse", "admin"] },
   { label: "New Patient", to: "/workspace/register", icon: UserPlus, roles: ["nurse", "admin"] },
-  { label: "Patient Queue", to: "/workspace/queue", icon: ListChecks, roles: ["nurse", "doctor", "admin"] },
-  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse", "doctor", "admin"] },
-  { label: "Departments", to: "/workspace/departments", icon: Building2, roles: ["nurse", "doctor", "admin"] },
-  { label: "Analytics", to: "/workspace/analytics", icon: BarChart3, roles: ["doctor", "admin"] },
+  { label: "Patient Queue", to: "/workspace/queue", icon: ListChecks, roles: ["nurse", "admin"] },
+  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse", "admin"] },
+  { label: "Departments", to: "/workspace/departments", icon: Building2, roles: ["nurse", "admin"] },
+  { label: "Analytics", to: "/workspace/analytics", icon: BarChart3, roles: ["nurse", "admin"] },
   { label: "Admin", to: "/workspace/settings", icon: Settings, roles: ["admin"] },
 ];
 
@@ -48,17 +49,22 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
   const [alerts, setAlerts] = useState<EscalationAlertItem[]>([]);
 
   const loadAlerts = useCallback(() => {
+    if (!session) {
+      setAlerts([]);
+      return;
+    }
     api
       .get<{ unacknowledged_alerts: EscalationAlertItem[] }>("/api/queue")
       .then((res) => setAlerts(res.unacknowledged_alerts || []))
       .catch(() => {});
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     loadAlerts();
+    if (!session) return;
     const timer = setInterval(loadAlerts, 18000);
     return () => clearInterval(timer);
-  }, [loadAlerts, location.pathname]);
+  }, [loadAlerts, location.pathname, session]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -90,6 +96,10 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
       notify("error", "Unable to acknowledge", err instanceof ApiError ? err.message : undefined);
     }
   };
+
+  if (!session) {
+    return <WorkspaceRoleGate />;
+  }
 
   return (
     <div className="min-h-screen relative flex glass-atmosphere-bg text-[#091C26]">
@@ -233,23 +243,13 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
           </div>
 
           <div className="flex items-center gap-2 relative">
-            {session?.role === "doctor" ? (
-              <Link
-                to="/workspace/queue"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
-              >
-                <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Consultation Queue</span>
-              </Link>
-            ) : (
-              <Link
-                to="/workspace/register"
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>New Patient</span>
-              </Link>
-            )}
+            <Link
+              to="/workspace/register"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New Patient</span>
+            </Link>
 
             <div className="relative">
               <button
@@ -292,16 +292,29 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
                         <div key={al.id} className="rounded-xl bg-white/85 border border-white p-3 text-xs space-y-2">
                           <p className="font-medium text-[#091C26]">{al.message}</p>
                           <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setNotifOpen(false);
-                                navigate(`/workspace/triage/${al.patient_id}`);
-                              }}
-                              className="font-semibold text-[#075E63] hover:underline"
-                            >
-                              Inspect Patient
-                            </button>
+                            {al.patient_id !== null && al.patient_id !== undefined ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNotifOpen(false);
+                                  navigate(`/workspace/triage/${al.patient_id}`);
+                                }}
+                                className="font-semibold text-[#075E63] hover:underline"
+                              >
+                                Inspect Patient
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNotifOpen(false);
+                                  navigate("/workspace/triage");
+                                }}
+                                className="font-semibold text-[#425864] hover:underline"
+                              >
+                                Sign in to Inspect
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleAck(al.id)}
@@ -322,14 +335,21 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
             {session ? (
               <div className="inline-flex items-center gap-1.5 rounded-full border border-white/85 bg-white/80 pl-3.5 pr-1.5 py-1 text-xs min-h-[40px]">
                 <UserCheck className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-                <span className="font-semibold text-[#091C26] capitalize">{session.role}</span>
+                <span className="font-semibold text-[#091C26] capitalize">
+                  {session.role === "nurse" ? "Clinician" : session.role}
+                </span>
                 <button
                   type="button"
-                  onClick={logout}
-                  aria-label="Sign out"
-                  className="h-7 w-7 rounded-full hover:bg-[#EAF6FA] flex items-center justify-center text-[#425864]"
+                  onClick={() => {
+                    logout();
+                    navigate("/workspace");
+                  }}
+                  title="Switch role or sign out"
+                  aria-label="Switch role or sign out"
+                  className="inline-flex items-center gap-1 rounded-full hover:bg-[#EAF6FA] px-2 py-1 text-[11px] font-semibold text-[#425864] hover:text-[#091C26]"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Switch</span>
+                  <LogOut className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
             ) : (

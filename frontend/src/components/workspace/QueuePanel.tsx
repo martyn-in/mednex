@@ -54,7 +54,7 @@ interface PatientDrawerPayload {
 
 export const QueuePanel: React.FC<{
   initialDeptFilter: string;
-  onInspectAssessment: (patientId: number) => void;
+  onInspectAssessment: (patientId: number | null) => void;
   onQueueUpdated: () => void;
 }> = ({ initialDeptFilter, onInspectAssessment, onQueueUpdated }) => {
   const [data, setData] = useState<QueueResponse | null>(null);
@@ -151,8 +151,8 @@ export const QueuePanel: React.FC<{
     }
   };
 
-  const openDrawer = async (patientId: number) => {
-    if (!session) {
+  const openDrawer = async (patientId: number | null) => {
+    if (!session || patientId === null) {
       notify("warning", "Sign in required", "Sign in as clinical staff to inspect patient records.");
       setAuthModalOpen(true);
       return;

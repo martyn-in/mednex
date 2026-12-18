@@ -74,13 +74,13 @@ def get_queue(
 
         row = {
             "id": q.id,
-            "patient_id": q.patient_id,
+            "patient_id": q.patient_id if is_authenticated else None,
             "patient_code": patient.patient_code if (is_authenticated and patient) else "PROTECTED",
             "display_name": patient.display_name if (is_authenticated and patient) else f"Token {q.token_number}",
             "age": patient.age if (is_authenticated and patient) else None,
             "sex": patient.sex if (is_authenticated and patient) else "unknown",
             "token_number": q.token_number,
-            "assessment_id": q.assessment_id,
+            "assessment_id": q.assessment_id if is_authenticated else None,
             "confirmed_priority": q.confirmed_priority,
             "preliminary_priority": q.preliminary_priority,
             "recommended_department": q.recommended_department,

@@ -23,6 +23,7 @@ interface EvalMetrics {
   emergency_true_count?: number;
   department_accuracy?: number;
   red_flag_micro_f1?: number;
+  normalised_safety_score?: number;
   primary_score?: number;
   weighted_undertriage_error?: number;
   abstention_rate?: number;
@@ -36,8 +37,19 @@ interface EvalReport {
   evaluated_at: string;
   model_version: string;
   dataset_source: string;
+  selected_triage_algorithm?: string;
   mean_assessment_latency_ms?: number;
   p95_assessment_latency_ms?: number;
+  candidate_comparison_holdout?: Record<
+    string,
+    {
+      primary_score: number;
+      emergency_recall: number;
+      normalised_safety_score: number;
+      department_accuracy: number;
+      red_flag_micro_f1: number;
+    }
+  >;
   metrics: EvalMetrics;
 }
 
@@ -342,12 +354,63 @@ export const AnalyticsSection: React.FC = () => {
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 col-span-2 lg:col-span-1">
-                  <p className="text-xs font-medium text-[#425864]">Assessment Latency</p>
+                  <p className="text-xs font-medium text-[#425864]">Red-Flag Micro-F1</p>
                   <p className="font-display text-2xl font-bold text-[#091C26] mt-1 tabular-nums">
-                    {activeEval.mean_assessment_latency_ms ?? data.operational_metrics.avg_assessment_latency_ms} ms
+                    {activeEval.metrics.red_flag_micro_f1 !== undefined
+                      ? `${(activeEval.metrics.red_flag_micro_f1 * 100).toFixed(1)}%`
+                      : `${activeEval.mean_assessment_latency_ms ?? data.operational_metrics.avg_assessment_latency_ms} ms`}
                   </p>
                 </div>
               </div>
+
+              {activeEval.candidate_comparison_holdout && (
+                <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-[#091C26]">
+                      Held-Out Official Model Benchmark ({activeEval.model_version})
+                    </h3>
+                    <span className="text-xs text-[#425864]">
+                      {activeEval.dataset_source}
+                      {activeEval.metrics.normalised_safety_score !== undefined &&
+                        ` · Safety Score ${activeEval.metrics.normalised_safety_score.toFixed(4)}`}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse tabular-nums">
+                      <thead>
+                        <tr className="text-[#425864] border-b border-[#D5DFE5]">
+                          <th className="py-2 pr-3 font-semibold">Architecture</th>
+                          <th className="py-2 px-3 font-semibold">Primary Score</th>
+                          <th className="py-2 px-3 font-semibold">Emergency Recall</th>
+                          <th className="py-2 px-3 font-semibold">Safety Score</th>
+                          <th className="py-2 px-3 font-semibold">Dept Accuracy</th>
+                          <th className="py-2 pl-3 font-semibold">Red-Flag F1</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(activeEval.candidate_comparison_holdout).map(([name, sc]) => {
+                          const isSelected = name.includes("ensemble");
+                          return (
+                            <tr
+                              key={name}
+                              className={`border-b border-[#D5DFE5]/60 last:border-0 ${
+                                isSelected ? "bg-[#EAF6FA]/80 font-semibold text-[#091C26]" : "text-[#425864]"
+                              }`}
+                            >
+                              <td className="py-2 pr-3">{name.replace(/_/g, " ")}</td>
+                              <td className="py-2 px-3 text-[#075E63]">{sc.primary_score.toFixed(4)}</td>
+                              <td className="py-2 px-3">{(sc.emergency_recall * 100).toFixed(1)}%</td>
+                              <td className="py-2 px-3">{sc.normalised_safety_score.toFixed(4)}</td>
+                              <td className="py-2 px-3">{(sc.department_accuracy * 100).toFixed(1)}%</td>
+                              <td className="py-2 pl-3">{(sc.red_flag_micro_f1 * 100).toFixed(1)}%</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {cm && Array.isArray(cm.labels) && Array.isArray(cm.matrix) && (

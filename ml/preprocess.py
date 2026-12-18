@@ -12,7 +12,12 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from ml.text_features import MultilingualComplaintVectorizer, is_uninformative_complaint
+from ml.text_features import (
+    MultilingualComplaintVectorizer,
+    OFFICIAL_RF_KEYWORDS,
+    is_uninformative_complaint,
+    normalize_complaint_text,
+)
 
 
 def _to_float(val: Any) -> float | None:
@@ -308,8 +313,30 @@ def parse_validated_vitals(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _age_hr_l2_limit(age_exact: float) -> float:
+    if age_exact < 0.25:
+        return 180.0
+    if age_exact < 3.0:
+        return 160.0
+    if age_exact < 8.0:
+        return 140.0
+    if age_exact < 16.0:
+        return 120.0
+    return 131.0
+
+
+def _age_sbp_l1_limit(age_exact: float) -> float:
+    if age_exact < (1.0 / 12.0):
+        return 60.0
+    if age_exact < 1.0:
+        return 70.0
+    if age_exact < 10.0:
+        return 70.0 + 2.0 * age_exact
+    return 80.0
+
+
 def extract_h1_row_features(row: Dict[str, Any]) -> Dict[str, Any]:
-    """Build rich domain-engineered row dictionary for H1 ML training & inference."""
+    """Build rich domain-engineered row dictionary with clinical Primer & interaction features."""
     cleaned = clean_h1_vitals(row)
     age_exact = cleaned["age_exact"]
     sbp, dbp, hr, temp_c, spo2 = cleaned["sbp"], cleaned["dbp"], cleaned["hr"], cleaned["temp_c"], cleaned["spo2"]
@@ -335,30 +362,46 @@ def extract_h1_row_features(row: Dict[str, Any]) -> Dict[str, Any]:
     shock_index = (hr / sbp) if (not np.isnan(hr) and not np.isnan(sbp) and sbp > 0) else np.nan
     map_val = (dbp + (sbp - dbp) / 3.0) if not np.isnan(pulse_pressure) else np.nan
 
-    complaint = str(row.get("chief_complaint") or "").strip()
-    if complaint.lower() == "nan":
-        complaint = ""
-    conditions = str(row.get("known_conditions") or "").strip()
-    if conditions.lower() == "nan":
-        conditions = ""
-    meds = str(row.get("current_medications") or "").strip()
-    if meds.lower() == "nan":
-        meds = ""
-    notes = str(row.get("additional_observations") or "").strip()
-    if notes.lower() == "nan":
-        notes = ""
+    hr_l2_lim = _age_hr_l2_limit(age_exact)
+    sbp_l1_lim = _age_sbp_l1_limit(age_exact)
+    hr_l2_ratio = (hr / hr_l2_lim) if not np.isnan(hr) else np.nan
+    bp_shock_margin = (sbp - sbp_l1_lim) if not np.isnan(sbp) else np.nan
+    bp_hypo_margin = (sbp - 90.0) if (age_exact >= 10.0 and not np.isnan(sbp)) else bp_shock_margin
+    temp_fever_excess = (temp_c - (38.0 if age_exact < 0.25 else 39.1)) if not np.isnan(temp_c) else np.nan
+    spo2_deficit = max(0.0, 94.0 - spo2) if not np.isnan(spo2) else np.nan
+
+    complaint = normalize_complaint_text(str(row.get("chief_complaint") or ""))
+    conditions = normalize_complaint_text(str(row.get("known_conditions") or ""))
+    meds = normalize_complaint_text(str(row.get("current_medications") or ""))
+    notes = normalize_complaint_text(str(row.get("additional_observations") or ""))
 
     history_text = f"{conditions} {meds} {notes}".strip()
     history_low = history_text.lower()
     comp_low = complaint.lower()
+    all_low = f"{comp_low} {history_low}".strip()
+
+    is_dm = float(any(k in history_low for k in ("dm", "diab", "sugar", "madhumeh", "metformin", "glimep", "glucochand", "insulin")))
+    is_eld = float(age_exact >= 60.0)
+    is_preg = float(pregnant_cat == "Y")
+    is_u5 = float(age_exact < 5.0)
+    is_u15 = float(age_exact < 15.0)
+    is_chemo = float(any(k in all_low for k in ("chemo", "cancer", "oncol")))
+
+    has_fever_word = float(any(k in comp_low for k in ("fever", "bukhar", "bukhaar", "jwar", "taap", "hararat", "badan garam", "badan gram", "बुखार", "జ్వరం")))
+    has_sweat_or_gas = float(any(k in comp_low for k in ("sweat", "pasina", "viyarvi", "chematalu", "ghabrahat", "kangaru", "kadupulo manta", "pet mein gas", "gas ", "aayasam", "neerasam", "sorvaa", "dizzy", "chakkar")))
+    has_bleed_word = float(any(k in comp_low for k in ("khoon", "bleed", "bledeing", "raktam", "rokto", "spotting")))
+    has_dengue_excl = float(any(k in comp_low for k in ("loose motion", "dast", "virechana", "urine burn", "peshab mein jalan", "safed paani", "jaundice", "peeliya")))
+    has_dengue_warn = float(any(k in comp_low for k in OFFICIAL_RF_KEYWORDS["RF_DENGUE_WARNING"]))
+    has_sensorium_word = float(any(k in comp_low for k in OFFICIAL_RF_KEYWORDS["RF_ALTERED_SENSORIUM"]))
+    has_vomit_all = float(any(k in comp_low for k in ("vomiting everything", "jo bhi khaye ulti", "kuch nahi tik", "not drinking", "paani nahi", "doodh nahi", "sust", "lethargic")))
 
     return {
         "age_exact": age_exact,
         "is_infant_lt3m": float(age_exact < 0.25),
-        "is_under_5": float(age_exact < 5.0),
+        "is_under_5": is_u5,
         "is_child_lt12": float(age_exact < 12.0),
-        "is_elderly_60": float(age_exact >= 60.0),
-        "is_pregnant": float(pregnant_cat == "Y"),
+        "is_elderly_60": is_eld,
+        "is_pregnant": is_preg,
         "is_ambulance": float(arrival_mode == "ambulance-referred"),
         "is_brought_by_family": float(arrival_mode == "brought by family"),
         "systolic_bp": sbp,
@@ -369,6 +412,11 @@ def extract_h1_row_features(row: Dict[str, Any]) -> Dict[str, Any]:
         "pulse_pressure": pulse_pressure,
         "mean_arterial_pressure": map_val,
         "shock_index": shock_index,
+        "hr_l2_ratio": hr_l2_ratio,
+        "bp_shock_margin": bp_shock_margin,
+        "bp_hypo_margin": bp_hypo_margin,
+        "temp_fever_excess": temp_fever_excess,
+        "spo2_deficit": spo2_deficit,
         "usable_vitals_count": cleaned["usable_vitals_count"],
         "bp_swapped_flag": cleaned["bp_swapped_flag"],
         "temp_f_in_c_flag": cleaned["temp_f_in_c_flag"],
@@ -378,18 +426,29 @@ def extract_h1_row_features(row: Dict[str, Any]) -> Dict[str, Any]:
         "primer_l3_vital": float(vital_lvl == 3),
         "primer_vital_tier": float(vital_lvl if vital_lvl is not None else 0),
         "uninformative_complaint": float(is_uninformative_complaint(complaint)),
-        "has_diabetes": float(any(k in history_low for k in ("dm", "diab", "sugar", "madhumeh", "metformin", "glimep", "glucochand", "insulin"))),
+        "has_diabetes": is_dm,
         "on_insulin": float("insulin" in history_low or "insulin" in comp_low),
         "has_hypertension": float(any(k in history_low for k in ("htn", "bp", "hypertens", "amlodip", "amlochand", "telmis", "losartan"))),
-        "on_chemo": float(any(k in history_low + " " + comp_low for k in ("chemo", "cancer", "oncol"))),
+        "on_chemo": is_chemo,
         "has_asthma_copd": float(any(k in history_low for k in ("asthma", "copd", "inhaler", "budesonide", "salbutamol", "dama"))),
         "has_epilepsy": float(any(k in history_low for k in ("epilep", "mirgi", "seizure", "levetir", "phenytoin", "valpro"))),
-        "has_tb": float(any(k in history_low + " " + comp_low for k in ("tb", "tubercul", "dots", "akt"))),
+        "has_tb": float(any(k in all_low for k in ("tb", "tubercul", "dots", "akt", "vajan kami"))),
         "has_heart_disease": float(any(k in history_low for k in ("ihd", "cad", "heart", "angina", "aspirin", "clopidogrel", "atorva", "dil"))),
+        "elderly_or_dm": float(is_eld or is_dm),
+        "cardiac_equiv_cue": float((is_eld > 0.0 or is_dm > 0.0) and has_sweat_or_gas > 0.0),
+        "pregnant_bleed_cue": float(is_preg > 0.0 and has_bleed_word > 0.0),
+        "pregnant_eclampsia_cue": float(is_preg > 0.0 and any(k in comp_low for k in ("blurred vision", "dhundhla", "swelling", "sooj", "headache", "sar dard", "fits", "jhatke"))),
+        "dengue_warning_cue": float(has_fever_word > 0.0 and has_dengue_warn > 0.0 and has_dengue_excl == 0.0),
+        "child_danger_cue": float(is_u5 > 0.0 and has_vomit_all > 0.0),
+        "sepsis_interaction_cue": float(has_fever_word > 0.0 and ((not is_u15 and has_sensorium_word > 0.0) or is_chemo > 0.0 or any(k in comp_low for k in OFFICIAL_RF_KEYWORDS["RF_SEPSIS_SIGNS"]))),
+        "meningitis_interaction_cue": float(has_fever_word > 0.0 and ((is_u15 and has_sensorium_word > 0.0) or any(k in comp_low for k in OFFICIAL_RF_KEYWORDS["RF_MENINGITIS_SIGNS"]))),
+        "tachy_complaint_cue": float(any(k in comp_low for k in ("beating vry fast", "heart beating fast", "heart racing", "dil tez", "gunde dada", "palpitation"))),
+        "zero_resource_cue": float(any(k in comp_low for k in ("refill", "prescription", "certificate", "follow up", "dawai likh", "koi badi baat nahi", "small problem", "chhota", "slight", "bas dawai"))),
+        "multi_resource_cue": float(any(k in comp_low for k in ("fracture", "x-ray", "scan", "ultrasound", "swollen and bent", "deformed", "stone", "pathri", "appendi", "cataract", "seeti jaisi awaaz", "wheeze"))),
         "sex": sex,
         "pregnant_cat": pregnant_cat,
         "arrival_mode": arrival_mode,
-        "complaint_text": f"[age:{'inf' if age_exact < 0.25 else 'u5' if age_exact < 5 else 'u12' if age_exact < 12 else 'eld' if age_exact >= 60 else 'ad'}] [arr:{arrival_mode}] [preg:{pregnant_cat}] {complaint}".strip(),
+        "complaint_text": f"[age:{'inf' if age_exact < 0.25 else 'u5' if age_exact < 5 else 'u12' if age_exact < 12 else 'eld' if age_exact >= 60 else 'ad'}] [sex:{sex}] [arr:{arrival_mode}] [preg:{pregnant_cat}] [dm:{int(is_dm)}] [vl:{vital_lvl or 0}] {complaint}".strip(),
         "history_text": history_text,
     }
 
@@ -447,6 +506,11 @@ class H1FrameBuilder(BaseEstimator, TransformerMixin):
         "pulse_pressure",
         "mean_arterial_pressure",
         "shock_index",
+        "hr_l2_ratio",
+        "bp_shock_margin",
+        "bp_hypo_margin",
+        "temp_fever_excess",
+        "spo2_deficit",
         "usable_vitals_count",
         "bp_swapped_flag",
         "temp_f_in_c_flag",
@@ -464,6 +528,17 @@ class H1FrameBuilder(BaseEstimator, TransformerMixin):
         "has_epilepsy",
         "has_tb",
         "has_heart_disease",
+        "elderly_or_dm",
+        "cardiac_equiv_cue",
+        "pregnant_bleed_cue",
+        "pregnant_eclampsia_cue",
+        "dengue_warning_cue",
+        "child_danger_cue",
+        "sepsis_interaction_cue",
+        "meningitis_interaction_cue",
+        "tachy_complaint_cue",
+        "zero_resource_cue",
+        "multi_resource_cue",
     ]
     CATEGORICAL_COLS: List[str] = ["sex", "pregnant_cat", "arrival_mode"]
     COMPLAINT_COL: str = "complaint_text"
@@ -525,7 +600,7 @@ def build_h1_feature_preprocessor() -> Pipeline:
         ]
     )
     history_tfidf = TfidfVectorizer(
-        max_features=1800,
+        max_features=2500,
         ngram_range=(1, 2),
         sublinear_tf=True,
         min_df=2,
@@ -534,7 +609,7 @@ def build_h1_feature_preprocessor() -> Pipeline:
         transformers=[
             ("num", numeric_pipeline, H1FrameBuilder.NUMERIC_COLS),
             ("cat", categorical_pipeline, H1FrameBuilder.CATEGORICAL_COLS),
-            ("complaint", MultilingualComplaintVectorizer(max_word_features=5000, max_char_features=6500), H1FrameBuilder.COMPLAINT_COL),
+            ("complaint", MultilingualComplaintVectorizer(max_word_features=7000, max_char_features=9000), H1FrameBuilder.COMPLAINT_COL),
             ("history", history_tfidf, H1FrameBuilder.HISTORY_COL),
         ],
         sparse_threshold=0.3,
