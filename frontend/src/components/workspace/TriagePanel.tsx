@@ -574,7 +574,7 @@ export const TriagePanel: React.FC<{
                     className="w-full rounded-xl border border-[#D5DFE5] bg-white px-3 py-2.5 text-sm min-h-[44px]"
                   >
                     <option value={1}>P1 · Critical</option>
-                    <option value={2}>P2 · Emergent</option>
+                    <option value={2}>P2 · Emergency</option>
                     <option value={3}>P3 · Urgent</option>
                     <option value={4}>P4 · Standard</option>
                     <option value={5}>P5 · Routine</option>

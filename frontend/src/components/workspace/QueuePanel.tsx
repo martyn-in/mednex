@@ -251,7 +251,7 @@ export const QueuePanel: React.FC<{
         >
           <option value="All">All Priorities</option>
           <option value="1">P1 · Critical</option>
-          <option value="2">P2 · Emergent</option>
+          <option value="2">P2 · Emergency</option>
           <option value="3">P3 · Urgent</option>
           <option value="4">P4 · Standard</option>
           <option value="5">P5 · Routine</option>

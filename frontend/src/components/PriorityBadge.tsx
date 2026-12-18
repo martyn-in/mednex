@@ -22,7 +22,7 @@ export const PriorityBadge: React.FC<{
       icon: <ShieldAlert className="h-3.5 w-3.5 text-red-700 shrink-0" aria-hidden="true" />,
     },
     2: {
-      label: "P2 · Emergent",
+      label: "P2 · Emergency",
       cls: "bg-amber-50 text-amber-950 border-amber-300",
       icon: <AlertTriangle className="h-3.5 w-3.5 text-amber-700 shrink-0" aria-hidden="true" />,
     },

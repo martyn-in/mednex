@@ -17,7 +17,7 @@ export const PRIORITY_META: Record<number, PriorityMeta> = {
   2: {
     level: 2,
     short: "P2",
-    label: "P2 · Emergent",
+    label: "P2 · Emergency",
     badgeClass: "bg-orange-50 text-orange-800 border border-orange-200",
     dotClass: "bg-orange-600",
   },
