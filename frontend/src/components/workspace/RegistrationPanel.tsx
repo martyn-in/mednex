@@ -53,6 +53,7 @@ export const RegistrationPanel: React.FC<{
   const [submitting, setSubmitting] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<"auto" | "en" | "hi" | "te" | "ta">("auto");
   const [inlineWarnings, setInlineWarnings] = useState<string[]>([]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -116,17 +117,19 @@ export const RegistrationPanel: React.FC<{
     try {
       const fd = new FormData();
       fd.append("audio", blob, filename);
+      fd.append("language", voiceLang);
       const res = await api.postForm<{
         transcript: string;
         detected_languages?: string[];
+        correction_applied?: boolean;
       }>("/api/voice/transcribe", fd);
       appendComplaintText(res.transcript);
       notify(
         "success",
         "Voice transcribed",
         res.detected_languages?.length
-          ? `Detected: ${res.detected_languages.join(", ")}`
-          : "Added to Chief Complaint."
+          ? `${res.transcript} (${res.detected_languages.join(", ")})`
+          : res.transcript
       );
     } catch (err) {
       notify(
@@ -174,7 +177,14 @@ export const RegistrationPanel: React.FC<{
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+      });
       streamRef.current = stream;
       chunksRef.current = [];
 
@@ -205,7 +215,7 @@ export const RegistrationPanel: React.FC<{
         await transcribeAudioBlob(blob, `complaint.${ext}`);
       };
 
-      recorder.start();
+      recorder.start(250);
       setRecording(true);
       notify("info", "Recording patient complaint", "Speak now, then click Stop & Transcribe.");
     } catch (err) {
@@ -447,6 +457,23 @@ export const RegistrationPanel: React.FC<{
                 Chief Complaint (English, Hindi, Telugu, or transliterated) *
               </label>
               <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="ws-voice-lang" className="sr-only">
+                  Spoken language hint
+                </label>
+                <select
+                  id="ws-voice-lang"
+                  aria-label="Spoken language hint"
+                  value={voiceLang}
+                  onChange={(e) => setVoiceLang(e.target.value as "auto" | "en" | "hi" | "te" | "ta")}
+                  disabled={recording || transcribing}
+                  className="rounded-full border border-[#D5DFE5] bg-white px-2.5 py-1 text-xs font-medium text-[#425864] focus:border-[#075E63] min-h-[34px]"
+                >
+                  <option value="auto">Auto (EN / HI / TE)</option>
+                  <option value="en">English (IN)</option>
+                  <option value="hi">Hindi / Hinglish</option>
+                  <option value="te">Telugu</option>
+                  <option value="ta">Tamil</option>
+                </select>
                 <button
                   type="button"
                   disabled={transcribing}

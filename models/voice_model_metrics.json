@@ -1,0 +1,104 @@
+{
+  "model_version": "mednex-voice-fever-v1.0.0",
+  "trained_at": "2026-12-18T07:20:07.096670+00:00",
+  "training_samples": 859,
+  "heldout_samples": 215,
+  "num_canonical_classes": 38,
+  "heldout_accuracy": 0.9721,
+  "heldout_fever_subset_accuracy": 0.9805,
+  "fever_asr_probe_accuracy": 1.0,
+  "fever_asr_probe_passed": "14/14",
+  "dataset_stats": {
+    "h1_total_complaints": 21455,
+    "h1_fever_complaints": 4769,
+    "h1_high_fever_complaints": 767,
+    "h1_extracted_short_fever_phrases": 16
+  },
+  "artifact_size_kb": 825.27,
+  "probe_details": [
+    {
+      "input": "favor",
+      "expected": "Fever",
+      "predicted": "Fever",
+      "match": true
+    },
+    {
+      "input": "high favor",
+      "expected": "High fever",
+      "predicted": "High fever",
+      "match": true
+    },
+    {
+      "input": "hi fever",
+      "expected": "High fever",
+      "predicted": "High fever",
+      "match": true
+    },
+    {
+      "input": "hive fever",
+      "expected": "High fever",
+      "predicted": "High fever",
+      "match": true
+    },
+    {
+      "input": "high forever",
+      "expected": "High fever",
+      "predicted": "High fever",
+      "match": true
+    },
+    {
+      "input": "high feaver",
+      "expected": "High fever",
+      "predicted": "High fever",
+      "match": true
+    },
+    {
+      "input": "feever",
+      "expected": "Fever",
+      "predicted": "Fever",
+      "match": true
+    },
+    {
+      "input": "high fever.",
+      "expected": "High fever",
+      "predicted": "High fever",
+      "match": true
+    },
+    {
+      "input": "fever.",
+      "expected": "Fever",
+      "predicted": "Fever",
+      "match": true
+    },
+    {
+      "input": "high favor with chils",
+      "expected": "High fever with chills",
+      "predicted": "High fever with chills",
+      "match": true
+    },
+    {
+      "input": "tez bhukar",
+      "expected": "Tez bukhar",
+      "predicted": "Tez bukhar",
+      "match": true
+    },
+    {
+      "input": "tej bukar",
+      "expected": "Tez bukhar",
+      "predicted": "Tez bukhar",
+      "match": true
+    },
+    {
+      "input": "मुझी कल राद सिक टेज बुखार है",
+      "expected": "मुझे कल रात से तेज़ बुखार है",
+      "predicted": "मुझे कल रात से तेज़ बुखार है",
+      "match": true
+    },
+    {
+      "input": "chali zwaram",
+      "expected": "Chali jwaram",
+      "predicted": "Chali jwaram",
+      "match": true
+    }
+  ]
+}

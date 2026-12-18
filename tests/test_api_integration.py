@@ -203,3 +203,51 @@ def test_missing_invalid_api_handling_and_demo_reset(client: TestClient):
     assert opt.status_code == 201
     assert opt.json()["assessment"]["abstained"] is False
     assert opt.json()["assessment"]["preliminary_triage_level"] in (1, 2, 3, 4, 5)
+
+
+def test_voice_transcribe_endpoint_with_domain_normalization(client: TestClient, monkeypatch):
+    from backend.app.routers import voice as voice_router
+
+    captured = {}
+
+    class _DummyResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers=None, data=None, files=None, json=None):
+            if "audio/transcriptions" in url:
+                captured["whisper_data"] = data
+                return _DummyResp(200, {"text": "high favor."})
+            return _DummyResp(200, {"choices": [{"message": {"content": "High fever"}}]})
+
+    monkeypatch.setattr(voice_router.httpx, "AsyncClient", _FakeAsyncClient)
+    monkeypatch.setattr(voice_router.settings, "GROQ_API_KEY", "dummy-local-test-token")
+
+    nurse_hdr = _login(client, "nurse", os.environ["MEDNEX_NURSE_PASSWORD"])
+    resp = client.post(
+        "/api/voice/transcribe",
+        headers=nurse_hdr,
+        data={"language": "en"},
+        files={"audio": ("complaint.webm", b"RIFF0000WAVEdata", "audio/webm")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["transcript"] == "High fever"
+    assert body["local_normalized_transcript"] == "High fever"
+    assert body["correction_applied"] is True
+    assert captured["whisper_data"]["language"] == "en"
+    assert "high fever" in captured["whisper_data"]["prompt"].lower()
