@@ -159,18 +159,20 @@ export const TriagePanel: React.FC<{
           const det = await api.get<PatientDetailPayload>(`/api/patients/${targetId}`);
           setDetail(det);
           const latestA = det.assessments[0];
+          const latestR = det.reviews[0];
           if (latestA) {
-            setReviewLevel(latestA.preliminary_triage_level ?? 3);
-            setReviewDept(latestA.recommended_department || "General Medicine");
+            setReviewLevel(latestR?.confirmed_triage_level ?? latestA.preliminary_triage_level ?? 3);
+            setReviewDept(latestR?.confirmed_department || latestA.recommended_department || "General Medicine");
           }
         } catch (err) {
           if (fallbackReg && fallbackReg.patient.id === targetId && fallbackReg.assessment) {
             const det = buildFallbackDetail(fallbackReg);
             setDetail(det);
             const latestA = det.assessments[0];
+            const latestR = det.reviews[0];
             if (latestA) {
-              setReviewLevel(latestA.preliminary_triage_level ?? 3);
-              setReviewDept(latestA.recommended_department || "General Medicine");
+              setReviewLevel(latestR?.confirmed_triage_level ?? latestA.preliminary_triage_level ?? 3);
+              setReviewDept(latestR?.confirmed_department || latestA.recommended_department || "General Medicine");
             }
           } else {
             throw err;
@@ -196,21 +198,47 @@ export const TriagePanel: React.FC<{
     }
     const assessment = detail?.assessments[0];
     if (!assessment) return;
-    if (action === "corrected" && !overrideReason.trim()) {
-      notify("warning", "Reason required", "Enter a brief clinical reason when modifying priority or department.");
-      return;
-    }
+
+    const effectiveLevel = action === "referred_immediate" ? Math.min(reviewLevel, 2) : reviewLevel;
+    const reasonText =
+      action === "corrected"
+        ? overrideReason.trim() || "Clinician adjusted priority/department during review"
+        : null;
 
     setSubmitting(true);
     try {
       await api.post(`/api/triage/${assessment.id}/review`, {
         action,
-        confirmed_triage_level: action === "referred_immediate" ? Math.min(reviewLevel, 2) : reviewLevel,
+        confirmed_triage_level: effectiveLevel,
         confirmed_department: reviewDept,
-        override_reason: action === "corrected" ? overrideReason.trim() : null,
+        override_reason: reasonText,
         notes: reviewNotes.trim() || null,
       });
-      notify("success", `Assessment ${action.replace("_", " ")}`, `P${reviewLevel} · ${reviewDept}`);
+
+      setReviewLevel(effectiveLevel);
+      setDetail((prev) => {
+        if (!prev) return prev;
+        const updatedAssessments = prev.assessments.map((a, idx) =>
+          idx === 0 ? { ...a, is_preliminary: false } : a
+        );
+        const optimisticReview = {
+          id: Date.now(),
+          reviewer_username: session.username,
+          reviewer_role: session.role,
+          action,
+          confirmed_triage_level: effectiveLevel,
+          confirmed_department: reviewDept,
+          override_reason: reasonText,
+          created_at: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          assessments: updatedAssessments,
+          reviews: [optimisticReview, ...prev.reviews],
+        };
+      });
+
+      notify("success", `Assessment ${action.replace("_", " ")}`, `P${effectiveLevel} · ${reviewDept}`);
       setOverrideReason("");
       setReviewNotes("");
       await loadBase();
@@ -251,6 +279,14 @@ export const TriagePanel: React.FC<{
 
   const latestAssessment = detail?.assessments[0];
   const latestIntake = detail?.intake_records[0];
+  const latestReview = detail?.reviews[0] || null;
+  const isPreliminary = Boolean(latestAssessment && !latestReview && latestAssessment.is_preliminary);
+  const displayLevel = latestReview
+    ? latestReview.confirmed_triage_level
+    : latestAssessment?.preliminary_triage_level ?? null;
+  const displayDept = latestReview
+    ? latestReview.confirmed_department
+    : latestAssessment?.recommended_department ?? null;
 
   return (
     <div className="space-y-6">
@@ -373,25 +409,34 @@ export const TriagePanel: React.FC<{
                 </div>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold border ${
-                    latestAssessment.is_preliminary
+                    isPreliminary
                       ? "bg-amber-50 text-amber-950 border-amber-300"
                       : "bg-[#EAF6FA] text-[#075E63] border-[#80DDD5]"
                   }`}
                 >
-                  {latestAssessment.is_preliminary
+                  {isPreliminary
                     ? "Preliminary — Clinician review required"
-                    : `Confirmed by ${detail.reviews[0]?.reviewer_username || "Clinician"}`}
+                    : `Confirmed by ${latestReview?.reviewer_username || "Clinician"}`}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="rounded-xl bg-[#F8FAFC] border border-[#D5DFE5] p-4 space-y-2">
-                  <p className="text-xs font-medium text-[#425864]">Suggested Triage Priority</p>
+                  <p className="text-xs font-medium text-[#425864]">
+                    {latestReview ? "Confirmed Triage Priority" : "Suggested Triage Priority"}
+                  </p>
                   <PriorityBadge
-                    level={latestAssessment.preliminary_triage_level}
-                    isPreliminary={latestAssessment.is_preliminary}
-                    abstained={latestAssessment.abstained}
+                    level={displayLevel}
+                    isPreliminary={isPreliminary}
+                    abstained={isPreliminary && latestAssessment.abstained}
                   />
+                  {latestReview &&
+                    latestAssessment.preliminary_triage_level !== null &&
+                    latestReview.confirmed_triage_level !== latestAssessment.preliminary_triage_level && (
+                      <p className="text-[11px] text-[#425864] tabular-nums">
+                        AI suggested: P{latestAssessment.preliminary_triage_level}
+                      </p>
+                    )}
                   {!latestAssessment.abstained && latestAssessment.calibrated_confidence !== null && (
                     <p className="text-[11px] text-[#425864] tabular-nums">
                       Calibrated confidence: {(latestAssessment.calibrated_confidence * 100).toFixed(1)}%
@@ -400,10 +445,19 @@ export const TriagePanel: React.FC<{
                 </div>
 
                 <div className="rounded-xl bg-[#F8FAFC] border border-[#D5DFE5] p-4 space-y-1.5">
-                  <p className="text-xs font-medium text-[#425864]">Recommended Department</p>
-                  <p className="font-display text-base font-bold text-[#091C26]">
-                    {latestAssessment.recommended_department || "Requires clinician selection"}
+                  <p className="text-xs font-medium text-[#425864]">
+                    {latestReview ? "Confirmed Department" : "Recommended Department"}
                   </p>
+                  <p className="font-display text-base font-bold text-[#091C26]">
+                    {displayDept || "Requires clinician selection"}
+                  </p>
+                  {latestReview &&
+                    latestAssessment.recommended_department &&
+                    latestReview.confirmed_department !== latestAssessment.recommended_department && (
+                      <p className="text-[11px] text-[#425864]">
+                        AI recommended: {latestAssessment.recommended_department}
+                      </p>
+                    )}
                 </div>
               </div>
 
@@ -506,7 +560,7 @@ export const TriagePanel: React.FC<{
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="ws-rev-reason" className="block text-xs font-semibold text-[#091C26] mb-1.5">
-                    Adjustment Reason (required if modifying)
+                    Adjustment Reason (Optional)
                   </label>
                   <input
                     id="ws-rev-reason"
