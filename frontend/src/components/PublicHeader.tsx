@@ -54,7 +54,7 @@ export const PublicHeader: React.FC = () => {
               onClick={() => scrollTo("inside-hospital")}
               className="rounded-full px-3.5 py-2 text-xs lg:text-sm font-medium text-[#425864] hover:text-[#091C26] hover:bg-white/65 min-h-[40px]"
             >
-              Atrium
+              Home
             </button>
             <button
               type="button"
@@ -109,7 +109,7 @@ export const PublicHeader: React.FC = () => {
             onClick={() => scrollTo("inside-hospital")}
             className="w-full text-left rounded-2xl px-4 py-3 text-sm font-semibold text-[#091C26] hover:bg-white"
           >
-            Atrium
+            Home
           </button>
           <button
             type="button"
