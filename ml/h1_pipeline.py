@@ -135,6 +135,8 @@ def _precompute_row_meta(
         meta.append({
             "vid": vid,
             "age_exact": age_exact,
+            "uninf_complaint": bool(uninf),
+            "n_usable": n_usable,
             "uninf_low_vitals": bool(uninf and n_usable <= 1),
             "vital_lvl": vital_lvl,
             "has_rf": bool(detected_rfs),
@@ -170,7 +172,11 @@ def _predict_triage_and_postprocess(
     for idx, m in enumerate(meta):
         p_unassessable = float(assess_probs[idx])
         vital_lvl = m["vital_lvl"]
-        if vital_lvl is None and (m["uninf_low_vitals"] or p_unassessable >= abstain_threshold):
+        # Official Primer Section 7: ABSTAIN requires uninformative complaint AND <= 1 usable vital
+        if vital_lvl is None and (
+            m["uninf_low_vitals"]
+            or (m["uninf_complaint"] and m["n_usable"] <= 1 and p_unassessable >= abstain_threshold)
+        ):
             rows.append((m["vid"], "ABSTAIN", "", "", round(float(1.0 - p_unassessable), 4)))
             continue
 

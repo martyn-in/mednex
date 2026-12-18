@@ -95,13 +95,15 @@ export const OverviewPanel: React.FC<{
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onNewPatient}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[40px]"
-          >
-            <span>+ New Patient</span>
-          </button>
+          {session?.role !== "doctor" && (
+            <button
+              type="button"
+              onClick={onNewPatient}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[40px]"
+            >
+              <span>+ New Patient</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefresh}

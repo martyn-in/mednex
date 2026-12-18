@@ -351,14 +351,14 @@ export const QueuePanel: React.FC<{
                             <span>Assess</span>
                           </button>
 
-                          {item.status === "waiting" && (
+                          {(item.status === "waiting" || item.status === "referred_emergency") && (
                             <button
                               type="button"
                               onClick={() => handleStatusChange(item.id, "under_consultation")}
                               className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
                             >
                               <Play className="h-3 w-3" aria-hidden="true" />
-                              <span>Consult</span>
+                              <span>{item.status === "referred_emergency" ? "Urgent Consult" : "Consult"}</span>
                             </button>
                           )}
                           {item.status === "under_consultation" && (
@@ -417,6 +417,24 @@ export const QueuePanel: React.FC<{
                   >
                     Assess
                   </button>
+                  {(item.status === "waiting" || item.status === "referred_emergency") && (
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange(item.id, "under_consultation")}
+                      className="flex-1 rounded-full bg-[#075E63] text-white py-2 text-xs font-semibold min-h-[42px]"
+                    >
+                      Consult
+                    </button>
+                  )}
+                  {item.status === "under_consultation" && (
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange(item.id, "completed")}
+                      className="flex-1 rounded-full bg-[#075E63] text-white py-2 text-xs font-semibold min-h-[42px]"
+                    >
+                      Complete
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openDrawer(item.patient_id)}

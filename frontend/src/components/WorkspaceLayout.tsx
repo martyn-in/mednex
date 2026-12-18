@@ -233,13 +233,23 @@ export const WorkspaceLayout: React.FC<{ children: React.ReactNode }> = ({ child
           </div>
 
           <div className="flex items-center gap-2 relative">
-            <Link
-              to="/workspace/register"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>New Patient</span>
-            </Link>
+            {session?.role === "doctor" ? (
+              <Link
+                to="/workspace/queue"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
+              >
+                <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Consultation Queue</span>
+              </Link>
+            ) : (
+              <Link
+                to="/workspace/register"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>New Patient</span>
+              </Link>
+            )}
 
             <div className="relative">
               <button

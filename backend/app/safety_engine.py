@@ -294,7 +294,7 @@ class ClinicalSafetyEngine:
                 f"Invalid or contradictory vital input detected ({', '.join(i['field'] for i in invalid_fields)}). "
                 "System abstained instead of silently correcting measurements."
             )
-        elif missing_core_count >= abstain_missing_limit and not escalation_triggered:
+        elif not bool(rules.get("is_official_rubric", False)) and missing_core_count >= abstain_missing_limit and not escalation_triggered:
             force_abstain = True
             abstention_reason = (
                 f"Insufficient vital measurements ({missing_core_count} of 5 core vitals missing) and no rule-based red flag detected; "

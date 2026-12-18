@@ -215,6 +215,20 @@ def run_triage_inference(intake: Dict[str, Any]) -> Dict[str, Any]:
         abstention_reason = safety.abstention_reason
         preliminary_level = None
         requires_immediate = True
+    elif model_mode == "official_dataset_trained":
+        if ml_level is None:
+            abstained = True
+            abstention_reason = (
+                "Insufficient or uninformative clinical intake details; "
+                "Primer Section 7 requires direct nurse review (ABSTAIN)."
+            )
+            preliminary_level = None
+            requires_immediate = True
+            reasons.append(abstention_reason)
+        else:
+            preliminary_level = ml_level
+            if ml_level in (1, 2):
+                requires_immediate = True
     elif calibrated_conf is not None and (calibrated_conf < min_conf or prob_margin < min_margin):
         abstained = True
         abstention_reason = (

@@ -52,6 +52,9 @@ class Settings:
         )
     )
     SEED_DEMO_ON_STARTUP: bool = os.getenv("MEDNEX_SEED_DEMO_ON_STARTUP", "false").lower() in ("1", "true", "yes")
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "").strip()
+    GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+    GROQ_TEXT_MODEL: str = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b")
 
 
 settings = Settings()

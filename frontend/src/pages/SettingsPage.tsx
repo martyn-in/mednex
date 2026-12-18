@@ -134,6 +134,24 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  if (!session || session.role !== "admin") {
+    return (
+      <div className="liquid-glass-solid rounded-[28px] p-8 text-center space-y-4">
+        <p className="text-sm font-semibold text-[#091C26]">Administrator Sign-In Required</p>
+        <p className="text-xs text-[#425864] max-w-md mx-auto">
+          System configuration, clinical rule imports, patient data exports, and audit trails are restricted to Admin accounts.
+        </p>
+        <button
+          type="button"
+          onClick={() => setAuthModalOpen(true)}
+          className="rounded-full bg-[#091C26] text-white px-6 py-2.5 text-xs font-semibold hover:bg-[#075E63] min-h-[42px]"
+        >
+          Sign In as Admin
+        </button>
+      </div>
+    );
+  }
+
   if (loading || !health || !rules) {
     return (
       <div className="space-y-5">

@@ -252,28 +252,25 @@ export const TriagePanel: React.FC<{
                   value={
                     latestIntake.systolic_bp !== null && latestIntake.diastolic_bp !== null
                       ? `${latestIntake.systolic_bp}/${latestIntake.diastolic_bp} mmHg`
-                      : "Missing"
+                      : "Optional · Not recorded"
                   }
-                  missing={latestIntake.systolic_bp === null || latestIntake.diastolic_bp === null}
                 />
                 <VitalBox
                   label="Pulse Rate"
-                  value={latestIntake.pulse_rate !== null ? `${latestIntake.pulse_rate} bpm` : "Missing"}
-                  missing={latestIntake.pulse_rate === null}
+                  value={latestIntake.pulse_rate !== null ? `${latestIntake.pulse_rate} bpm` : "Optional · Not recorded"}
                 />
                 <VitalBox
                   label="Temperature"
                   value={
                     latestIntake.temperature !== null
                       ? `${latestIntake.temperature} ${latestIntake.temperature_unit || "(Unit missing)"}`
-                      : "Missing"
+                      : "Optional · Not recorded"
                   }
-                  missing={latestIntake.temperature === null}
+                  missing={latestIntake.temperature !== null && !latestIntake.temperature_unit}
                 />
                 <VitalBox
                   label="SpO2"
-                  value={latestIntake.spo2 !== null ? `${latestIntake.spo2}%` : "Missing"}
-                  missing={latestIntake.spo2 === null}
+                  value={latestIntake.spo2 !== null ? `${latestIntake.spo2}%` : "Optional · Not recorded"}
                 />
               </div>
             </div>
@@ -346,7 +343,7 @@ export const TriagePanel: React.FC<{
                 <div role="alert" className="rounded-xl bg-red-50 border border-red-200 p-4 space-y-1.5">
                   <p className="text-sm font-semibold text-red-950 flex items-center gap-2">
                     <ShieldAlert className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />
-                    <span>Detected Concerns ({latestAssessment.triggered_rule_id})</span>
+                    <span>Detected Concerns ({latestAssessment.triggered_rule_id || "ML + Primer Rules"})</span>
                   </p>
                   <ul className="list-disc pl-5 text-xs text-red-900 space-y-1">
                     {latestAssessment.detected_red_flags.map((rf, i) => (

@@ -13,7 +13,7 @@ from backend.app.config import settings
 from backend.app.database import Base, SessionLocal, engine
 from backend.app.demo_seed import ensure_base_records, seed_demo_patients
 from backend.app.models import Patient
-from backend.app.routers import analytics, auth, departments, patients, queue, simulation, system, triage
+from backend.app.routers import analytics, auth, departments, patients, queue, simulation, system, triage, voice
 from backend.app.triage_service import model_registry
 
 
@@ -85,3 +85,4 @@ app.include_router(departments.router)
 app.include_router(analytics.router)
 app.include_router(simulation.router)
 app.include_router(system.router)
+app.include_router(voice.router)

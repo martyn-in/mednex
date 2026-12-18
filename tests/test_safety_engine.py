@@ -153,21 +153,37 @@ def test_contradictory_blood_pressure_flagged():
 
 
 def test_missing_core_vitals_triggers_abstention():
-    out = run_triage_inference({
+    # Official Primer Section 7: uninformative complaint + <=1 usable vital triggers ABSTAIN
+    uninf = run_triage_inference({
         "age": 42,
         "sex": "male",
-        "chief_complaint": "Intermittent abdominal discomfort since yesterday",
+        "chief_complaint": "?",
         "systolic_bp": None,
         "diastolic_bp": None,
         "pulse_rate": None,
         "temperature": None,
         "temperature_unit": "",
-        "spo2": 97,
+        "spo2": None,
     })
-    assert out["abstained"] is True
-    assert out["preliminary_triage_level"] is None
-    assert out["is_preliminary"] is True
-    assert len(out["missing_fields"]) >= 4
+    assert uninf["abstained"] is True
+    assert uninf["preliminary_triage_level"] is None
+    assert uninf["is_preliminary"] is True
+
+    # Informative complaint with optional vitals left blank does NOT force ABSTAIN under official H1 rubric
+    opt_vitals = run_triage_inference({
+        "age": 34,
+        "sex": "male",
+        "chief_complaint": "Fever and body ache for 2 days, taking paracetamol",
+        "systolic_bp": None,
+        "diastolic_bp": None,
+        "pulse_rate": None,
+        "temperature": None,
+        "temperature_unit": "",
+        "spo2": None,
+    })
+    assert opt_vitals["abstained"] is False
+    assert opt_vitals["preliminary_triage_level"] in (1, 2, 3, 4, 5)
+    assert len(opt_vitals["missing_fields"]) == 5
 
 
 def test_no_autonomous_diagnosis_or_prescription_in_output():

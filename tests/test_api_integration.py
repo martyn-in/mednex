@@ -56,6 +56,7 @@ def test_rbac_enforcement(client: TestClient):
     assert client.get("/api/patients/1").status_code == 401
     assert client.get("/api/audit-logs").status_code == 401
     assert client.get("/api/export/patients").status_code == 401
+    assert client.post("/api/voice/transcribe").status_code == 401
 
     # Unauthenticated queue query redacts patient names and clinical complaints
     anon_q = client.get("/api/queue").json()["items"]
@@ -186,3 +187,19 @@ def test_missing_invalid_api_handling_and_demo_reset(client: TestClient):
     rst = client.post("/api/demo/reset", headers=nurse_hdr)
     assert rst.status_code == 200
     assert rst.json()["seeded_patients"] == 10
+
+    # Patient registered with chief complaint only and ALL vital signs omitted (optional) still triages cleanly
+    opt = client.post(
+        "/api/patients",
+        json={
+            "display_name": "Optional Vitals Patient",
+            "age": 45,
+            "sex": "female",
+            "chief_complaint": "Toothache and gum swelling for 2 days",
+            "temperature_unit": "C",
+        },
+        headers=nurse_hdr,
+    )
+    assert opt.status_code == 201
+    assert opt.json()["assessment"]["abstained"] is False
+    assert opt.json()["assessment"]["preliminary_triage_level"] in (1, 2, 3, 4, 5)
