@@ -303,8 +303,10 @@ def detect_complaint_languages(text: str) -> List[str]:
         langs.append("te-Latn")
     if any(tok in lower for tok in ("nenju", "viyarvi", "vaandhi", "irukku", "vali", "moochu", "vayiru")):
         langs.append("ta-Latn")
-    if any(tok in lower for tok in ("buke", "byatha", "shash", "koshto", "hochhe", "korchhe", "gecheh", "porechhe")):
+    if any(tok in lower for tok in ("buke", "byatha", "shash", "koshto", "hochhe", "korchhe", "gecheh", "porechhe", "jwor", "matha")):
         langs.append("bn-Latn")
+    if any(tok in lower for tok in ("taap", "doke", "chhatit", "dukhne", "dukhtay", "potat", "dam lagto", "ashaktpana")):
+        langs.append("mr-Latn")
     if LATIN_RE.search(text) and not any(x.endswith("-Latn") for x in langs):
         langs.append("en")
     elif LATIN_RE.search(text) and any(w in lower for w in ("pain", "fever", "cough", "days", "since", "hours", "mild", "severe", "chest", "baby")):

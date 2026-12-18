@@ -13,11 +13,12 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { formatWaitDuration } from "../../lib/priority";
+import { ConditionBadgeList } from "../ConditionBadges";
 import { PriorityBadge, QueueStatusBadge } from "../PriorityBadge";
 import { TableSkeleton } from "../Skeletons";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
-import type { DepartmentItem, EscalationAlertItem, QueueItem } from "../../types/mednex";
+import type { ConditionBadge, DepartmentItem, EscalationAlertItem, QueueItem, VitalsSummary } from "../../types/mednex";
 
 interface QueueResponse {
   items: QueueItem[];
@@ -27,6 +28,8 @@ interface QueueResponse {
 
 interface PatientDrawerPayload {
   patient: { id: number; patient_code: string; display_name: string; age: number | null; sex: string };
+  condition_badges?: ConditionBadge[];
+  vitals_summary?: VitalsSummary | null;
   intake_records: Array<{ chief_complaint: string; systolic_bp: number | null; diastolic_bp: number | null; spo2: number | null }>;
   queue_entries: Array<{
     token_number: string;
@@ -274,7 +277,7 @@ export const QueuePanel: React.FC<{
           onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
           className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
         >
-          <option value="default">Sort: Priority & Arrival</option>
+          <option value="default">Sort: Priority First (P1 → P5)</option>
           <option value="wait_desc">Sort: Longest Wait</option>
           <option value="arrival_desc">Sort: Newest Arrival</option>
         </select>
@@ -313,13 +316,18 @@ export const QueuePanel: React.FC<{
                       }`}
                     >
                       <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-2">
-                          {urgent && <ShieldAlert className="h-4 w-4 text-red-700 shrink-0" aria-hidden="true" />}
+                        <div className="flex items-start gap-2">
+                          {urgent && <ShieldAlert className="h-4 w-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />}
                           <div>
                             <p className="font-semibold text-[#091C26]">{item.display_name}</p>
                             <p className="text-xs text-[#425864] tabular-nums">
                               {item.token_number} · {item.patient_code}
                             </p>
+                            <ConditionBadgeList
+                              badges={item.condition_badges}
+                              vitals={item.vitals_summary}
+                              maxVisible={3}
+                            />
                           </div>
                         </div>
                       </td>
@@ -405,6 +413,7 @@ export const QueuePanel: React.FC<{
                   />
                 </div>
                 <p className="text-xs text-[#425864]">{item.chief_complaint}</p>
+                <ConditionBadgeList badges={item.condition_badges} vitals={item.vitals_summary} maxVisible={3} />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#091C26]">{item.effective_department}</span>
                   <QueueStatusBadge status={item.status} />
@@ -480,19 +489,13 @@ export const QueuePanel: React.FC<{
 
             {drawerData.intake_records[0] && (
               <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
-                <p className="font-semibold text-[#091C26]">Presenting Complaint & Vitals</p>
+                <p className="font-semibold text-[#091C26]">Presenting Complaint, Vitals &amp; Conditions</p>
                 <p className="text-[#425864]">{drawerData.intake_records[0].chief_complaint}</p>
-                <p className="text-[#425864] tabular-nums">
-                  BP:{" "}
-                  {drawerData.intake_records[0].systolic_bp !== null &&
-                  drawerData.intake_records[0].diastolic_bp !== null
-                    ? `${drawerData.intake_records[0].systolic_bp}/${drawerData.intake_records[0].diastolic_bp} mmHg`
-                    : "Missing"}{" "}
-                  · SpO2:{" "}
-                  {drawerData.intake_records[0].spo2 !== null
-                    ? `${drawerData.intake_records[0].spo2}%`
-                    : "Missing"}
-                </p>
+                <ConditionBadgeList
+                  badges={drawerData.condition_badges}
+                  vitals={drawerData.vitals_summary}
+                  maxVisible={6}
+                />
               </div>
             )}
 

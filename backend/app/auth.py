@@ -44,9 +44,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def create_access_token(username: str, role: str, full_name: str) -> str:
-    """Create a signed HMAC-SHA256 stateless token with explicit expiration."""
-    exp = int((datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp())
-    payload = {"sub": username, "role": role, "name": full_name, "exp": exp}
+    """Create a signed HMAC-SHA256 stateless token with issued-at, type, and explicit expiration."""
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    exp = now_ts + settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    payload = {"sub": username, "role": role, "name": full_name, "typ": "access", "iat": now_ts, "exp": exp}
     payload_bytes = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     sig = hmac.new(settings.SECRET_KEY.encode("utf-8"), payload_bytes, hashlib.sha256).digest()
     sig_bytes = base64.urlsafe_b64encode(sig)
@@ -54,7 +55,7 @@ def create_access_token(username: str, role: str, full_name: str) -> str:
 
 
 def decode_access_token(token: str) -> dict:
-    """Verify signature and expiry of bearer token."""
+    """Verify signature, token type, and expiry of bearer token."""
     try:
         payload_part, sig_part = token.split(".", 1)
         expected_sig = hmac.new(
@@ -66,6 +67,8 @@ def decode_access_token(token: str) -> dict:
         if not hmac.compare_digest(expected_sig, provided_sig):
             raise ValueError("Invalid token signature")
         payload = json.loads(base64.urlsafe_b64decode(payload_part.encode("utf-8")).decode("utf-8"))
+        if payload.get("typ") not in (None, "access"):
+            raise ValueError("Invalid token type")
         if int(payload.get("exp", 0)) < int(datetime.now(timezone.utc).timestamp()):
             raise ValueError("Token expired")
         return payload

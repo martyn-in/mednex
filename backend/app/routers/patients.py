@@ -8,6 +8,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.auth import require_roles
+from backend.app.clinical_flags import build_patient_condition_summary, priority_sort_tuple
 from backend.app.database import get_db
 from backend.app.models import (
     AuditLog,
@@ -45,6 +46,16 @@ def _serialize_patient_summary(p: Patient, db: Session) -> dict:
         .order_by(desc(QueueEntry.id))
         .first()
     )
+    cond_summary = build_patient_condition_summary(
+        age=p.age,
+        intake=latest_intake,
+        assessment=latest_assessment,
+    )
+    eff_priority = (
+        latest_queue.confirmed_priority
+        if (latest_queue and latest_queue.confirmed_priority is not None)
+        else (latest_assessment.preliminary_triage_level if latest_assessment else None)
+    )
     return {
         "id": p.id,
         "patient_code": p.patient_code,
@@ -53,8 +64,11 @@ def _serialize_patient_summary(p: Patient, db: Session) -> dict:
         "sex": p.sex,
         "is_synthetic": p.is_synthetic,
         "created_at": p.created_at.isoformat() if p.created_at else None,
+        "effective_priority": eff_priority,
         "latest_complaint": latest_intake.chief_complaint if latest_intake else None,
         "detected_languages": latest_intake.detected_languages if latest_intake else [],
+        "condition_badges": cond_summary["condition_badges"],
+        "vitals_summary": cond_summary["vitals_summary"],
         "is_demo_scenario": latest_intake.is_demo_scenario if latest_intake else False,
         "demo_scenario_key": latest_intake.demo_scenario_key if latest_intake else None,
         "latest_assessment": _serialize_assessment(latest_assessment) if latest_assessment else None,
@@ -194,8 +208,7 @@ def list_patients(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
 ):
-    q = db.query(Patient).order_by(desc(Patient.id))
-    patients = q.limit(limit).all()
+    patients = db.query(Patient).order_by(desc(Patient.id)).all()
     items = [_serialize_patient_summary(p, db) for p in patients]
     if search:
         s = search.strip().lower()
@@ -206,6 +219,22 @@ def list_patients(
             or s in it["display_name"].lower()
             or s in (it["latest_complaint"] or "").lower()
         ]
+
+    # View patients in priority order (P1 -> P5, urgent escalations/abstentions first)
+    def _patient_sort(it: dict):
+        q = it.get("queue_entry") or {}
+        a = it.get("latest_assessment") or {}
+        return priority_sort_tuple(
+            status=q.get("status") or "awaiting_review",
+            confirmed_priority=q.get("confirmed_priority"),
+            preliminary_priority=a.get("preliminary_triage_level"),
+            requires_immediate_review=bool(a.get("requires_immediate_review")),
+            abstained=bool(a.get("abstained")),
+            arrival_iso_or_ts=q.get("arrival_time") or it.get("created_at") or "",
+        )
+
+    items.sort(key=_patient_sort)
+    items = items[:limit]
     return {"items": items, "total": len(items)}
 
 
@@ -260,6 +289,12 @@ def get_patient_detail(
         .all()
     )
 
+    cond_summary = build_patient_condition_summary(
+        age=patient.age,
+        intake=intakes[0] if intakes else None,
+        assessment=assessments[0] if assessments else None,
+    )
+
     return {
         "patient": {
             "id": patient.id,
@@ -270,6 +305,8 @@ def get_patient_detail(
             "is_synthetic": patient.is_synthetic,
             "created_at": patient.created_at.isoformat() if patient.created_at else None,
         },
+        "condition_badges": cond_summary["condition_badges"],
+        "vitals_summary": cond_summary["vitals_summary"],
         "intake_records": [
             {
                 "id": r.id,

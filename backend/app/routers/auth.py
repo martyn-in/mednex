@@ -57,6 +57,17 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     username = payload.username.strip()
     user = db.query(UserAccount).filter(UserAccount.username == username).first()
     if not user or user.role == "doctor" or not verify_password(payload.password, user.password_hash):
+        db.add(
+            AuditLog(
+                actor_username=username[:48] or "unknown",
+                actor_role="anonymous",
+                action="user_login_failed",
+                entity_type="user_account",
+                entity_id=username[:48] or "unknown",
+                details="Rejected login attempt due to invalid credentials or disabled legacy role.",
+            )
+        )
+        db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",

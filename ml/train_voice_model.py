@@ -163,6 +163,78 @@ CANONICAL_ASR_CURRICULUM: Dict[str, List[str]] = {
     "ear pain": [
         "ear pain", "earache", "ear paining", "kaan dard", "chevi noppi",
     ],
+    "सीने में दर्द": [
+        "सीने में दर्द", "सीने में दरद", "सीने मे दर्द", "छाती में दर्द",
+    ],
+    "सांस फूलना": [
+        "सांस फूलना", "साँस फूलना", "सांस लेने में दिक्कत", "दम घुटना",
+    ],
+    "seene mein dard": [
+        "seene mein dard", "seene me dard", "seene me dard hai", "chhati mein dard",
+    ],
+    "saans phoolna": [
+        "saans phoolna", "saans fulna", "sans phool raha hai", "saans lene mein dikkat",
+    ],
+    "జ్వరం": [
+        "జ్వరం", "జ్వరం ఉంది", "చలి జ్వరం", "ఎక్కువ జ్వరం",
+    ],
+    "chati noppi": [
+        "chati noppi", "chati nopi", "chaati noppi", "gunde noppi",
+    ],
+    "tala noppi": [
+        "tala noppi", "tala nopi", "thala noppi",
+    ],
+    "kadupu noppi": [
+        "kadupu noppi", "kadupu nopi", "kadupu lo noppi",
+    ],
+    "ఛాతీ నొప్పి": [
+        "ఛాతీ నొప్పి", "గుండె నొప్పి", "ఛాతీలో నొప్పి",
+    ],
+    "kaichal": [
+        "kaichal", "kaichul", "kaychal", "kaichaal", "kaichal irukku",
+    ],
+    "adhiga kaichal": [
+        "adhiga kaichal", "adhiga kaichul", "athiga kaichal",
+    ],
+    "nenju vali": [
+        "nenju vali", "nenju valli", "nenju valee", "nenjula vali",
+    ],
+    "moochu thinaral": [
+        "moochu thinaral", "moochu tinaral", "moochu thinarl",
+    ],
+    "காய்ச்சல்": [
+        "காய்ச்சல்", "அதிக காய்ச்சல்", "குளிர் காய்ச்சல்",
+    ],
+    "jwor": [
+        "jwor", "zwar", "jor eseche", "jwar hochhe",
+    ],
+    "khub jwor": [
+        "khub jwor", "khub jor", "khub zwar",
+    ],
+    "buke byatha": [
+        "buke byatha", "buke betha", "buke vyatha",
+    ],
+    "shash koshto": [
+        "shash koshto", "shash kosto", "shash kostho",
+    ],
+    "জ্বর": [
+        "জ্বর", "খুব জ্বর", "গা ব্যথা",
+    ],
+    "taap": [
+        "taap", "tap", "taaph", "taap aala aahe",
+    ],
+    "khup taap": [
+        "khup taap", "khup tap", "khup taaph",
+    ],
+    "chhatit dukhne": [
+        "chhatit dukhne", "chhatit dukhtay", "chhatit dukhate",
+    ],
+    "doke dukhne": [
+        "doke dukhne", "doke dukhtay", "doke dukhi",
+    ],
+    "ताप": [
+        "ताप", "खूप ताप", "थंडी वाजून ताप",
+    ],
 }
 
 
@@ -283,13 +355,14 @@ def train_and_save_voice_model(models_dir: Path = MODELS_DIR) -> Dict[str, Any]:
 
     canonical_list = sorted(CANONICAL_ASR_CURRICULUM.keys())
     bundle = {
-        "model_version": "mednex-voice-fever-v1.0.0",
+        "model_version": "mednex-voice-v2.0.0",
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "vectorizer": vectorizer,
         "classifier": clf_full,
         "canonical_phrases": canonical_list,
         "canonical_phrases_lower": [c.lower() for c in canonical_list],
         "dataset_stats": dataset_stats,
+        "supported_languages": ["auto", "en", "hi", "te", "ta", "bn", "mr"],
     }
     out_model = models_dir / "voice_domain_model.joblib"
     joblib.dump(bundle, out_model, compress=3)
@@ -310,6 +383,12 @@ def train_and_save_voice_model(models_dir: Path = MODELS_DIR) -> Dict[str, Any]:
         ("tej bukar", "Tez bukhar"),
         ("मुझी कल राद सिक टेज बुखार है", "मुझे कल रात से तेज़ बुखार है"),
         ("chali zwaram", "Chali jwaram"),
+        ("chati nopi", "Chati noppi"),
+        ("kaichul", "Kaichal"),
+        ("nenju valee", "Nenju vali"),
+        ("buke betha", "Buke byatha"),
+        ("khup tap", "Khup taap"),
+        ("chhatit dukhtay", "Chhatit dukhne"),
     ]
     probe_exact = 0
     probe_details = []

@@ -36,6 +36,20 @@ export interface TriageAssessment {
   created_at: string;
 }
 
+export interface ConditionBadge {
+  label: string;
+  category: string;
+  severity: "critical" | "high" | "moderate" | "warning" | "info";
+  detail: string;
+}
+
+export interface VitalsSummary {
+  temp_display: string | null;
+  bp_display: string | null;
+  spo2: number | null;
+  pulse_rate: number | null;
+}
+
 export interface QueueItem {
   id: number;
   patient_id: number | null;
@@ -53,6 +67,8 @@ export interface QueueItem {
   status: "awaiting_review" | "waiting" | "under_consultation" | "completed" | "referred_emergency";
   chief_complaint: string;
   detected_languages: string[];
+  condition_badges?: ConditionBadge[];
+  vitals_summary?: VitalsSummary | null;
   arrival_time: string;
   waiting_minutes: number;
   escalation_triggered: boolean;

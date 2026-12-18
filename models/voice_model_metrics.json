@@ -1,20 +1,20 @@
 {
-  "model_version": "mednex-voice-fever-v1.0.0",
-  "trained_at": "2026-12-18T07:20:07.096670+00:00",
-  "training_samples": 859,
-  "heldout_samples": 215,
-  "num_canonical_classes": 38,
-  "heldout_accuracy": 0.9721,
-  "heldout_fever_subset_accuracy": 0.9805,
+  "model_version": "mednex-voice-v2.0.0",
+  "trained_at": "2026-12-18T14:13:08.579865+00:00",
+  "training_samples": 1093,
+  "heldout_samples": 274,
+  "num_canonical_classes": 62,
+  "heldout_accuracy": 0.9526,
+  "heldout_fever_subset_accuracy": 0.987,
   "fever_asr_probe_accuracy": 1.0,
-  "fever_asr_probe_passed": "14/14",
+  "fever_asr_probe_passed": "20/20",
   "dataset_stats": {
     "h1_total_complaints": 21455,
     "h1_fever_complaints": 4769,
     "h1_high_fever_complaints": 767,
     "h1_extracted_short_fever_phrases": 16
   },
-  "artifact_size_kb": 825.27,
+  "artifact_size_kb": 1806.13,
   "probe_details": [
     {
       "input": "favor",
@@ -98,6 +98,42 @@
       "input": "chali zwaram",
       "expected": "Chali jwaram",
       "predicted": "Chali jwaram",
+      "match": true
+    },
+    {
+      "input": "chati nopi",
+      "expected": "Chati noppi",
+      "predicted": "Chati noppi",
+      "match": true
+    },
+    {
+      "input": "kaichul",
+      "expected": "Kaichal",
+      "predicted": "Kaichal",
+      "match": true
+    },
+    {
+      "input": "nenju valee",
+      "expected": "Nenju vali",
+      "predicted": "Nenju vali",
+      "match": true
+    },
+    {
+      "input": "buke betha",
+      "expected": "Buke byatha",
+      "predicted": "Buke byatha",
+      "match": true
+    },
+    {
+      "input": "khup tap",
+      "expected": "Khup taap",
+      "predicted": "Khup taap",
+      "match": true
+    },
+    {
+      "input": "chhatit dukhtay",
+      "expected": "Chhatit dukhne",
+      "predicted": "Chhatit dukhne",
       "match": true
     }
   ]

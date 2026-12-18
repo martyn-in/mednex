@@ -2,10 +2,12 @@ import React from "react";
 import { AlertTriangle, ArrowRight, Check, RefreshCw, ShieldAlert } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { formatWaitDuration } from "../../lib/priority";
+import { ConditionBadgeList } from "../ConditionBadges";
 import { PriorityBadge, QueueStatusBadge } from "../PriorityBadge";
 import { CardSkeleton, TableSkeleton } from "../Skeletons";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
+import type { ConditionBadge, VitalsSummary } from "../../types/mednex";
 
 export interface DashboardResponse {
   kpis: {
@@ -18,7 +20,7 @@ export interface DashboardResponse {
   department_distribution: Array<{ department: string; count: number }>;
   live_queue_preview: Array<{
     queue_id: number;
-    patient_id: number;
+    patient_id: number | null;
     token_number: string;
     patient_code: string;
     display_name: string;
@@ -28,10 +30,12 @@ export interface DashboardResponse {
     status: string;
     waiting_minutes: number;
     abstained: boolean;
+    condition_badges?: ConditionBadge[];
+    vitals_summary?: VitalsSummary | null;
   }>;
   emergency_notifications: Array<{
     id: number;
-    patient_id: number;
+    patient_id: number | null;
     message: string;
   }>;
   recent_activity: Array<{
@@ -48,7 +52,7 @@ export const OverviewPanel: React.FC<{
   loading: boolean;
   refreshing: boolean;
   onRefresh: () => void;
-  onInspectPatient: (patientId: number) => void;
+  onInspectPatient: (patientId: number | null) => void;
   onOpenQueue: (dept?: string) => void;
   onNewPatient: () => void;
 }> = ({ data, loading, refreshing, onRefresh, onInspectPatient, onOpenQueue, onNewPatient }) => {
@@ -248,6 +252,7 @@ export const OverviewPanel: React.FC<{
                         <p className="text-xs text-[#425864] tabular-nums">
                           {item.token_number} · {item.patient_code}
                         </p>
+                        <ConditionBadgeList badges={item.condition_badges} vitals={item.vitals_summary} maxVisible={2} />
                       </td>
                       <td className="px-4 py-3">
                         <PriorityBadge

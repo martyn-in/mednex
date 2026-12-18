@@ -10,6 +10,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.auth import get_optional_user, require_roles
+from backend.app.clinical_flags import build_patient_condition_summary, priority_sort_tuple
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.models import (
@@ -19,6 +20,7 @@ from backend.app.models import (
     EscalationAlert,
     ModelEvaluationResult,
     Patient,
+    PatientIntakeRecord,
     QueueEntry,
     TriageAssessment,
     UserAccount,
@@ -94,24 +96,38 @@ def get_dashboard(
             prio_counts[key] = prio_counts.get(key, 0) + 1
     priority_dist = [{"priority": k, "count": v} for k, v in prio_counts.items()]
 
-    # Live queue preview (top 8 active items)
+    # Live queue preview (top 8 active items, strictly ordered by clinical priority P1 -> P5)
     patient_by_id = {p.id: p for p in db.query(Patient).all()}
+    intake_by_id = {r.id: r for r in db.query(PatientIntakeRecord).all()}
     active_q = [q for q in queues if q.status != "completed"]
     active_q.sort(
-        key=lambda q: (
-            0 if q.status == "referred_emergency" else (1 if q.status == "awaiting_review" else 2),
-            q.confirmed_priority if q.confirmed_priority is not None else (q.preliminary_priority or 0),
-            q.arrival_time,
+        key=lambda q: priority_sort_tuple(
+            status=q.status,
+            confirmed_priority=q.confirmed_priority,
+            preliminary_priority=q.preliminary_priority,
+            requires_immediate_review=bool(assessment_by_id.get(q.assessment_id) and assessment_by_id[q.assessment_id].requires_immediate_review),
+            abstained=bool(assessment_by_id.get(q.assessment_id) and assessment_by_id[q.assessment_id].abstained),
+            arrival_iso_or_ts=q.arrival_time,
         )
     )
     live_queue_preview = []
     for q in active_q[:8]:
         p = patient_by_id.get(q.patient_id)
         a = assessment_by_id.get(q.assessment_id)
+        intake = intake_by_id.get(a.intake_record_id) if a else None
         arr = q.arrival_time.replace(tzinfo=timezone.utc) if q.arrival_time.tzinfo is None else q.arrival_time
+        cond_summary = (
+            build_patient_condition_summary(
+                age=p.age if p else None,
+                intake=intake,
+                assessment=a,
+            )
+            if is_authenticated
+            else {"condition_badges": [], "vitals_summary": None}
+        )
         live_queue_preview.append({
             "queue_id": q.id,
-            "patient_id": q.patient_id,
+            "patient_id": q.patient_id if is_authenticated else None,
             "token_number": q.token_number,
             "patient_code": p.patient_code if (is_authenticated and p) else "PROTECTED",
             "display_name": p.display_name if (is_authenticated and p) else f"Token {q.token_number}",
@@ -123,6 +139,8 @@ def get_dashboard(
             "escalation_triggered": a.escalation_triggered if a else False,
             "abstained": a.abstained if a else False,
             "requires_immediate_review": a.requires_immediate_review if a else False,
+            "condition_badges": cond_summary["condition_badges"],
+            "vitals_summary": cond_summary["vitals_summary"],
         })
 
     rules_cfg = load_active_rules()
@@ -174,7 +192,7 @@ def get_dashboard(
         "system_context": {
             "rule_version": rules_cfg.get("rule_set_version"),
             "is_official_rubric": bool(rules_cfg.get("is_official_rubric", False)),
-            "model_loaded": bool(model_registry.triage_bundle),
+            "model_loaded": bool(model_registry.h1_stack or model_registry.triage_bundle),
             "model_version": model_registry.manifest.get("model_version") if model_registry.manifest else "untrained",
             "is_official_dataset": bool(model_registry.manifest.get("is_official_dataset", False)) if model_registry.manifest else False,
         },

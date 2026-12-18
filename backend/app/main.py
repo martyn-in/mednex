@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+import threading
+import time
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -49,9 +52,67 @@ app = FastAPI(
 )
 
 
+MAX_JSON_BODY_BYTES = 2 * 1024 * 1024  # 2 MB limit for JSON payloads
+MAX_VOICE_BODY_BYTES = 11 * 1024 * 1024  # 11 MB limit for voice multipart uploads
+
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _allow_request_rate(bucket_key: str, max_hits: int, window_sec: float = 60.0) -> bool:
+    now = time.monotonic()
+    cutoff = now - window_sec
+    with _RATE_LOCK:
+        dq = _RATE_BUCKETS[bucket_key]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if len(dq) >= max_hits:
+            return False
+        dq.append(now)
+        return True
+
+
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
     path = request.url.path
+    client_host = request.client.host if request.client else ""
+    is_local_test = client_host == "testclient" or "test_mednex.db" in settings.DATABASE_URL
+
+    # Enforce request body size limits before handling
+    content_length_hdr = request.headers.get("content-length")
+    if content_length_hdr and content_length_hdr.isdigit():
+        limit = MAX_VOICE_BODY_BYTES if path == "/api/voice/transcribe" else MAX_JSON_BODY_BYTES
+        if int(content_length_hdr) > limit:
+            return JSONResponse(
+                status_code=413,
+                content={"error": "payload_too_large", "detail": "Request payload exceeds server safety limit."},
+            )
+
+    # Apply lightweight sliding-window rate limits against brute force / flood abuse
+    if not is_local_test and path.startswith("/api/"):
+        ip = _client_ip(request)
+        if path in ("/api/auth/login", "/api/auth/clinician-session"):
+            if not _allow_request_rate(f"auth:{ip}:{path}", max_hits=25, window_sec=60.0):
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": "60"},
+                    content={"detail": "Too many authentication requests. Please retry in a minute."},
+                )
+        elif request.method == "POST" and path in ("/api/voice/transcribe", "/api/patients", "/api/triage"):
+            if not _allow_request_rate(f"write:{ip}:{path}", max_hits=45, window_sec=60.0):
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": "60"},
+                    content={"detail": "Rate limit reached. Please pause briefly before submitting again."},
+                )
+
     sync_needed = is_cloud_sync_enabled() and path.startswith("/api/")
     if sync_needed and path not in ("/api/voice/transcribe", "/api/simulation", "/api/health"):
         db = SessionLocal()
@@ -77,6 +138,7 @@ async def security_headers_middleware(request: Request, call_next):
 
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     if path.startswith("/api/"):
@@ -88,8 +150,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
 

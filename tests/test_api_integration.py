@@ -128,17 +128,19 @@ def test_patient_registration_triage_review_and_queue_ordering(client: TestClien
     a2_id = p2.json()["assessment"]["id"]
     tok2 = p2.json()["queue_entry"]["token_number"]
 
-    # Confirm both with equal priority P4
+    # Confirm both with equal priority P4 (using each patient's recommended department)
+    p1_dept = p1.json()["queue_entry"]["recommended_department"]
+    p2_dept = p2.json()["queue_entry"]["recommended_department"]
     r1 = client.post(
         f"/api/triage/{a1_id}/review",
-        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": "General Medicine"},
+        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": p1_dept},
         headers=nurse_hdr,
     )
     assert r1.status_code == 200
 
     r2 = client.post(
         f"/api/triage/{a2_id}/review",
-        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": "General Medicine"},
+        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": p2_dept},
         headers=nurse_hdr,
     )
     assert r2.status_code == 200
@@ -147,6 +149,107 @@ def test_patient_registration_triage_review_and_queue_ordering(client: TestClien
     q = client.get("/api/queue?status=waiting").json()["items"]
     tokens = [item["token_number"] for item in q]
     assert tokens.index(tok1) < tokens.index(tok2)
+
+    # Register a P1 emergency patient with severe temperature stress (40.3 °C) & hypoxia (SpO2 83%)
+    crit = client.post(
+        "/api/patients",
+        json={
+            "display_name": "Critical Temp Stress Patient",
+            "age": 48,
+            "sex": "male",
+            "chief_complaint": "Very high fever, confusion and trouble breathing",
+            "systolic_bp": 94,
+            "diastolic_bp": 60,
+            "pulse_rate": 135,
+            "temperature": 40.3,
+            "temperature_unit": "C",
+            "spo2": 83,
+        },
+        headers=nurse_hdr,
+    )
+    assert crit.status_code == 201
+    crit_a_id = crit.json()["assessment"]["id"]
+    crit_tok = crit.json()["queue_entry"]["token_number"]
+    crit_pid = crit.json()["patient"]["id"]
+
+    # Confirm crit patient as P1 waiting
+    rcrit = client.post(
+        f"/api/triage/{crit_a_id}/review",
+        json={"action": "confirmed", "confirmed_triage_level": 1, "confirmed_department": "Emergency/Casualty"},
+        headers=nurse_hdr,
+    )
+    assert rcrit.status_code == 200
+
+    # Register a routine unconfirmed P4/P5 patient (awaiting_review) AFTER crit
+    mild_pending = client.post(
+        "/api/patients",
+        json={
+            "display_name": "Routine Pending Review",
+            "age": 26,
+            "sex": "female",
+            "chief_complaint": "Mild cold since 1 day",
+            "systolic_bp": 118,
+            "diastolic_bp": 76,
+            "pulse_rate": 74,
+            "temperature": 36.8,
+            "temperature_unit": "C",
+            "spo2": 99,
+        },
+        headers=nurse_hdr,
+    )
+    assert mild_pending.status_code == 201
+    mild_tok = mild_pending.json()["queue_entry"]["token_number"]
+
+    # Requirement 3: Confirmed P1 patient must appear BEFORE unconfirmed P4 awaiting_review patient
+    full_q = client.get("/api/queue", headers=nurse_hdr).json()["items"]
+    full_tokens = [it["token_number"] for it in full_q]
+    assert full_tokens.index(crit_tok) < full_tokens.index(mild_tok)
+    assert full_tokens.index(crit_tok) < full_tokens.index(tok1)
+
+    dash = client.get("/api/dashboard", headers=nurse_hdr).json()
+    preview_tokens = [it["token_number"] for it in dash["live_queue_preview"]]
+    assert crit_tok in preview_tokens
+    if mild_tok in preview_tokens:
+        assert preview_tokens.index(crit_tok) < preview_tokens.index(mild_tok)
+
+    # Requirement 4: Temperature stress and hypoxia condition badges visible on authenticated views, redacted on public view
+    crit_row = next(it for it in full_q if it["token_number"] == crit_tok)
+    badge_labels = " | ".join(b["label"] for b in crit_row.get("condition_badges", []))
+    assert "Temp / Heat Stress" in badge_labels or "Temp" in badge_labels
+    assert "Hypoxia" in badge_labels
+    assert crit_row["vitals_summary"]["temp_display"] == "40.3°C"
+
+    anon_q_row = next(it for it in client.get("/api/queue").json()["items"] if it["token_number"] == crit_tok)
+    assert anon_q_row["condition_badges"] == []
+    assert anon_q_row["vitals_summary"] is None
+
+    # Requirement 1: Changing department on an already-queued patient MUST require explanation even with action='confirmed'
+    new_dept = "ENT" if p1_dept != "ENT" else "Orthopaedics"
+    no_reason = client.post(
+        f"/api/triage/{a1_id}/review",
+        json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": new_dept},
+        headers=nurse_hdr,
+    )
+    assert no_reason.status_code == 422
+
+    with_reason = client.post(
+        f"/api/triage/{a1_id}/review",
+        json={
+            "action": "confirmed",
+            "confirmed_triage_level": 4,
+            "confirmed_department": new_dept,
+            "override_reason": "Prominent specialty complaint on nursing re-check",
+        },
+        headers=nurse_hdr,
+    )
+    assert with_reason.status_code == 200
+    assert with_reason.json()["queue_entry"]["confirmed_department"] == new_dept
+
+    # Patient list should also surface P1 before mild patient
+    plist = client.get("/api/patients", headers=nurse_hdr).json()["items"]
+    pid_order = [it["id"] for it in plist]
+    assert crit_pid in pid_order
+    assert pid_order.index(crit_pid) < pid_order.index(mild_pending.json()["patient"]["id"])
 
 
 def test_simulation_and_official_evaluation_import(client: TestClient):
@@ -264,6 +367,17 @@ def test_voice_transcribe_endpoint_with_domain_normalization(client: TestClient,
     assert body["correction_applied"] is True
     assert captured["whisper_data"]["language"] == "en"
     assert "high fever" in captured["whisper_data"]["prompt"].lower()
+    assert body["used_llm"] is False  # Fast-path bypasses unnecessary remote LLM call
+
+    # Verify Telugu (indic routing uses whisper-large-v3)
+    te_resp = client.post(
+        "/api/voice/transcribe",
+        headers=nurse_hdr,
+        data={"language": "te"},
+        files={"audio": ("complaint.webm", b"RIFF0000WAVEdata" + b"\x00" * 48, "audio/webm")},
+    )
+    assert te_resp.status_code == 200
+    assert te_resp.json()["stt_model"] == voice_router.settings.GROQ_STT_INDIC_MODEL
 
     # F-08: Disallowed non-audio upload rejected with structured 422
     bad_up = client.post(

@@ -9,21 +9,34 @@ import {
   Siren,
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
+import { ConditionBadgeList } from "../ConditionBadges";
 import { PriorityBadge } from "../PriorityBadge";
 import { CardSkeleton, TableSkeleton } from "../Skeletons";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
 import type { RegisteredPatientResponse } from "./RegistrationPanel";
-import type { DepartmentItem, TriageAssessment } from "../../types/mednex";
+import type { ConditionBadge, DepartmentItem, TriageAssessment, VitalsSummary } from "../../types/mednex";
 
 interface PatientSummary {
   id: number;
   patient_code: string;
   display_name: string;
+  effective_priority?: number | null;
 }
 
 interface PatientDetailPayload {
   patient: { id: number; patient_code: string; display_name: string; age: number | null; sex: string };
+  condition_badges?: ConditionBadge[];
+  vitals_summary?: VitalsSummary | null;
+  queue_entries?: Array<{
+    id: number;
+    token_number: string;
+    confirmed_priority: number | null;
+    preliminary_priority: number | null;
+    recommended_department: string;
+    confirmed_department: string | null;
+    status: string;
+  }>;
   intake_records: Array<{
     id: number;
     chief_complaint: string;
@@ -200,10 +213,29 @@ export const TriagePanel: React.FC<{
     if (!assessment) return;
 
     const effectiveLevel = action === "referred_immediate" ? Math.min(reviewLevel, 2) : reviewLevel;
+    const baselineDeptVal =
+      detail?.reviews[0]?.confirmed_department ||
+      detail?.queue_entries?.[0]?.confirmed_department ||
+      detail?.queue_entries?.[0]?.recommended_department ||
+      assessment.recommended_department ||
+      "";
+    const isExistingQueued = Boolean(detail?.queue_entries?.length);
+    const deptChanged = Boolean(isExistingQueued && baselineDeptVal && reviewDept !== baselineDeptVal);
+    const trimmedReason = overrideReason.trim();
+
+    if (deptChanged && trimmedReason.length < 3) {
+      notify(
+        "warning",
+        "Department change explanation required",
+        `Explain why ${detail?.patient.patient_code} is being moved from ${baselineDeptVal} to ${reviewDept}.`
+      );
+      document.getElementById("ws-rev-reason")?.focus();
+      return;
+    }
+
     const reasonText =
-      action === "corrected"
-        ? overrideReason.trim() || "Clinician adjusted priority/department during review"
-        : null;
+      trimmedReason ||
+      (action === "corrected" ? "Clinician adjusted priority during review" : null);
 
     setSubmitting(true);
     try {
@@ -280,6 +312,15 @@ export const TriagePanel: React.FC<{
   const latestAssessment = detail?.assessments[0];
   const latestIntake = detail?.intake_records[0];
   const latestReview = detail?.reviews[0] || null;
+  const latestQueueEntry = detail?.queue_entries?.[0] || null;
+  const baselineDept =
+    latestReview?.confirmed_department ||
+    latestQueueEntry?.confirmed_department ||
+    latestQueueEntry?.recommended_department ||
+    latestAssessment?.recommended_department ||
+    "";
+  const isExistingQueuePatient = Boolean(latestQueueEntry);
+  const isDeptChanged = Boolean(isExistingQueuePatient && baselineDept && reviewDept !== baselineDept);
   const isPreliminary = Boolean(latestAssessment && !latestReview && latestAssessment.is_preliminary);
   const displayLevel = latestReview
     ? latestReview.confirmed_triage_level
@@ -310,6 +351,7 @@ export const TriagePanel: React.FC<{
           >
             {patients.map((p) => (
               <option key={p.id} value={p.id}>
+                {p.effective_priority ? `[P${p.effective_priority}] ` : ""}
                 {p.patient_code} · {p.display_name}
               </option>
             ))}
@@ -334,6 +376,7 @@ export const TriagePanel: React.FC<{
                 {detail.patient.patient_code} · Age {detail.patient.age ?? "Not recorded"} · {detail.patient.sex}
                 {latestIntake.symptom_duration_hours !== null && ` · Duration ${latestIntake.symptom_duration_hours} hrs`}
               </p>
+              <ConditionBadgeList badges={detail.condition_badges} maxVisible={6} />
             </div>
 
             <div>
@@ -559,17 +602,36 @@ export const TriagePanel: React.FC<{
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="ws-rev-reason" className="block text-xs font-semibold text-[#091C26] mb-1.5">
-                    Adjustment Reason (Optional)
+                  <label
+                    htmlFor="ws-rev-reason"
+                    className={`block text-xs font-semibold mb-1.5 ${
+                      isDeptChanged ? "text-amber-900" : "text-[#091C26]"
+                    }`}
+                  >
+                    {isDeptChanged ? "Department Change Explanation * (Required)" : "Adjustment Reason (Optional)"}
                   </label>
                   <input
                     id="ws-rev-reason"
                     type="text"
-                    placeholder="Reason for overriding AI suggestion..."
+                    required={isDeptChanged}
+                    placeholder={
+                      isDeptChanged
+                        ? `Required: explain switch from ${baselineDept} to ${reviewDept}...`
+                        : "Reason for overriding AI suggestion..."
+                    }
                     value={overrideReason}
                     onChange={(e) => setOverrideReason(e.target.value)}
-                    className="w-full rounded-xl border border-[#D5DFE5] px-3 py-2.5 text-sm min-h-[44px]"
+                    className={`w-full rounded-xl border px-3 py-2.5 text-sm min-h-[44px] ${
+                      isDeptChanged
+                        ? "border-amber-400 bg-amber-50/40 focus:border-[#075E63]"
+                        : "border-[#D5DFE5]"
+                    }`}
                   />
+                  {isDeptChanged && (
+                    <p className="text-[11px] text-amber-900 mt-1">
+                      Reassigning queued patient department ({baselineDept} → {reviewDept}) requires an explanation.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="ws-rev-notes" className="block text-xs font-semibold text-[#091C26] mb-1.5">

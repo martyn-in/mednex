@@ -79,19 +79,22 @@ export const RegistrationPanel: React.FC<{
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
-  const [voiceLang, setVoiceLang] = useState<"auto" | "en" | "hi" | "te" | "ta">("auto");
+  const [voiceLang, setVoiceLang] = useState<"auto" | "en" | "hi" | "te" | "ta" | "bn" | "mr">("auto");
   const [inlineWarnings, setInlineWarnings] = useState<string[]>([]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
 
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
 
   useEffect(() => {
     return () => {
+      if (timerRef.current) window.clearInterval(timerRef.current);
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         mediaRecorderRef.current.stop();
       }
@@ -148,16 +151,13 @@ export const RegistrationPanel: React.FC<{
       const res = await api.postForm<{
         transcript: string;
         detected_languages?: string[];
+        processing_ms?: number;
         correction_applied?: boolean;
       }>("/api/voice/transcribe", fd);
       appendComplaintText(res.transcript);
-      notify(
-        "success",
-        "Voice transcribed",
-        res.detected_languages?.length
-          ? `${res.transcript} (${res.detected_languages.join(", ")})`
-          : res.transcript
-      );
+      const langMeta = res.detected_languages?.length ? ` (${res.detected_languages.join(", ")})` : "";
+      const timeMeta = res.processing_ms ? ` · ${Math.round(res.processing_ms)}ms` : "";
+      notify("success", "Voice transcribed", `${res.transcript}${langMeta}${timeMeta}`);
     } catch (err) {
       notify(
         "error",
@@ -189,8 +189,13 @@ export const RegistrationPanel: React.FC<{
     }
 
     if (recording) {
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
       mediaRecorderRef.current?.stop();
       setRecording(false);
+      setRecordingSec(0);
       return;
     }
 
@@ -210,6 +215,7 @@ export const RegistrationPanel: React.FC<{
           noiseSuppression: true,
           autoGainControl: true,
           channelCount: 1,
+          sampleRate: 16000,
         },
       });
       streamRef.current = stream;
@@ -222,7 +228,9 @@ export const RegistrationPanel: React.FC<{
         { mime: "audio/ogg;codecs=opus", ext: "ogg" },
       ];
       const chosen = candidates.find((c) => MediaRecorder.isTypeSupported(c.mime));
-      const recorder = chosen ? new MediaRecorder(stream, { mimeType: chosen.mime }) : new MediaRecorder(stream);
+      const recorder = chosen
+        ? new MediaRecorder(stream, { mimeType: chosen.mime, audioBitsPerSecond: 32000 })
+        : new MediaRecorder(stream);
       const ext = chosen?.ext || (recorder.mimeType.includes("mp4") ? "m4a" : "webm");
       mediaRecorderRef.current = recorder;
 
@@ -233,6 +241,11 @@ export const RegistrationPanel: React.FC<{
       };
 
       recorder.onstop = async () => {
+        if (timerRef.current) {
+          window.clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        setRecordingSec(0);
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
         if (blob.size < 256) {
@@ -244,7 +257,9 @@ export const RegistrationPanel: React.FC<{
 
       recorder.start(250);
       setRecording(true);
-      notify("info", "Recording patient complaint", "Speak now, then click Stop & Transcribe.");
+      setRecordingSec(0);
+      timerRef.current = window.setInterval(() => setRecordingSec((s) => s + 1), 1000);
+      notify("info", "Recording patient complaint", "Speak clearly in your chosen language, then click Stop.");
     } catch (err) {
       const e = err as DOMException | undefined;
       if (e?.name === "NotAllowedError" || e?.name === "SecurityError") {
@@ -557,15 +572,17 @@ export const RegistrationPanel: React.FC<{
                   id="ws-voice-lang"
                   aria-label="Spoken language hint"
                   value={voiceLang}
-                  onChange={(e) => setVoiceLang(e.target.value as "auto" | "en" | "hi" | "te" | "ta")}
+                  onChange={(e) => setVoiceLang(e.target.value as "auto" | "en" | "hi" | "te" | "ta" | "bn" | "mr")}
                   disabled={recording || transcribing}
                   className="rounded-full border border-[#D5DFE5] bg-white px-2.5 py-1 text-xs font-medium text-[#425864] focus:border-[#075E63] min-h-[34px]"
                 >
-                  <option value="auto">Auto (EN / HI / TE)</option>
+                  <option value="auto">Auto (7 Languages)</option>
                   <option value="en">English (IN)</option>
                   <option value="hi">Hindi / Hinglish</option>
-                  <option value="te">Telugu</option>
-                  <option value="ta">Tamil</option>
+                  <option value="te">Telugu (తెలుగు)</option>
+                  <option value="ta">Tamil (தமிழ்)</option>
+                  <option value="bn">Bengali (বাংলা)</option>
+                  <option value="mr">Marathi (मराठी)</option>
                 </select>
                 <button
                   type="button"
@@ -581,7 +598,9 @@ export const RegistrationPanel: React.FC<{
                   {recording ? (
                     <>
                       <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Stop &amp; Transcribe</span>
+                      <span>
+                        Stop ({Math.floor(recordingSec / 60)}:{String(recordingSec % 60).padStart(2, "0")})
+                      </span>
                     </>
                   ) : (
                     <>

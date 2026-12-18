@@ -180,11 +180,27 @@ def review_triage_assessment(
     if not dept:
         raise HTTPException(status_code=422, detail=f"Unknown department '{payload.confirmed_department}'.")
 
-    if payload.action == "corrected" and (not payload.override_reason or not payload.override_reason.strip()):
-        raise HTTPException(status_code=422, detail="Override reason is required when correcting a suggested priority.")
-
     queue_entry = db.query(QueueEntry).filter(QueueEntry.assessment_id == assessment.id).first()
     now = datetime.now(timezone.utc)
+
+    prior_dept = (
+        (queue_entry.confirmed_department or queue_entry.recommended_department)
+        if queue_entry
+        else assessment.recommended_department
+    )
+    dept_changed = bool(queue_entry and prior_dept and payload.confirmed_department != prior_dept)
+    reason_clean = (payload.override_reason or "").strip()
+
+    if dept_changed and len(reason_clean) < 3:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Explanation is required when changing a queued patient's department "
+                f"({prior_dept} -> {payload.confirmed_department})."
+            ),
+        )
+    if payload.action == "corrected" and not reason_clean:
+        raise HTTPException(status_code=422, detail="Override reason is required when correcting a suggested priority.")
 
     before_state = {
         "preliminary_triage_level": assessment.preliminary_triage_level,
@@ -244,8 +260,13 @@ def review_triage_assessment(
                 "confirmed_priority": payload.confirmed_triage_level,
                 "confirmed_department": payload.confirmed_department,
                 "queue_status": queue_entry.status if queue_entry else None,
+                "department_reassigned": dept_changed,
             },
-            details=payload.override_reason or payload.notes or f"Clinician action: {payload.action}",
+            details=(
+                f"Department changed {prior_dept} -> {payload.confirmed_department}: {reason_clean}"
+                if dept_changed
+                else (reason_clean or payload.notes or f"Clinician action: {payload.action}")
+            ),
         )
     )
     db.commit()

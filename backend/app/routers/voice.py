@@ -1,9 +1,12 @@
-"""Voice-to-text patient chief complaint transcription via Groq Whisper & trained OPD voice normalizer."""
+"""Voice-to-text patient chief complaint transcription via fast Groq Whisper & 7-language OPD voice normalizer."""
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 import re
+import time
+from typing import AsyncIterator, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 import httpx
 
@@ -11,26 +14,26 @@ from backend.app.auth import require_roles
 from backend.app.config import settings
 from backend.app.models import UserAccount
 from ml.text_features import detect_complaint_languages
-from ml.voice_normalizer import _polish_complaint_casing, get_whisper_prompt, normalize_voice_transcript
+from ml.voice_normalizer import (
+    _polish_complaint_casing,
+    get_whisper_prompt,
+    is_silence_hallucination,
+    normalize_voice_transcript,
+)
 
 router = APIRouter(prefix="/api/voice", tags=["Voice Intake"])
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB safety limit
 MIN_AUDIO_BYTES = 44  # Minimum valid container/header size (e.g., WAV header is 44 bytes)
 ALLOWED_VOICE_LANGS = {"auto", "en", "hi", "te", "ta", "bn", "mr"}
+INDIC_ACCURACY_LANGS = {"te", "ta", "bn", "mr"}
 ALLOWED_AUDIO_EXTENSIONS = {
     ".webm", ".m4a", ".mp4", ".mp3", ".mpeg", ".mpga", ".wav", ".ogg", ".oga", ".flac", ".aac"
 }
 ALLOWED_MIME_EXACT = {"video/webm", "video/mp4", "application/ogg"}
-SILENCE_HALLUCINATIONS = {
-    "thank you",
-    "thank you.",
-    "thanks for watching",
-    "thanks for watching.",
-    "subscribe",
-    "you",
-    "...",
-}
+
+_ORIGINAL_ASYNC_CLIENT = httpx.AsyncClient
+_POOLED_GROQ_CLIENT: Optional[httpx.AsyncClient] = None
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _AADHAAR_RE = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
@@ -40,6 +43,23 @@ _SPOKEN_NAME_RE = re.compile(
     r"\b(?:my name is|patient name is|mera naam)\s+[A-Za-z]+(?:\s+[A-Za-z]+){0,2}\b",
     re.IGNORECASE,
 )
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+@asynccontextmanager
+async def _groq_client() -> AsyncIterator[httpx.AsyncClient]:
+    """Reuse a persistent HTTP keep-alive client in production while respecting test monkeypatches."""
+    global _POOLED_GROQ_CLIENT
+    if httpx.AsyncClient is not _ORIGINAL_ASYNC_CLIENT:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            yield client
+        return
+    if _POOLED_GROQ_CLIENT is None or _POOLED_GROQ_CLIENT.is_closed:
+        _POOLED_GROQ_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(20.0, connect=5.0),
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=60.0),
+        )
+    yield _POOLED_GROQ_CLIENT
 
 
 def scrub_pii_for_llm(text: str) -> str:
@@ -91,10 +111,14 @@ async def transcribe_chief_complaint(
     user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
 ):
     """
-    Transcribe patient speech (English, Hindi, Hinglish, Telugu, Tamil, Bengali, Marathi)
-    using Groq Whisper conditioned on OPD vocabulary, our trained OPD voice domain model,
-    PII scrubbing, and clinical-safe normalization without diagnosing or prescribing.
+    Fast, proficient multilingual voice-to-complaint transcription across English, Hindi,
+    Hinglish, Telugu, Tamil, Bengali, and Marathi:
+    - Language-aware Groq Whisper routing (`whisper-large-v3-turbo` / `whisper-large-v3`)
+    - Pooled persistent HTTP keep-alive connection
+    - Local v2 7-language OPD domain model + fast-path bypass (0ms LLM overhead on clean short phrases)
+    - Fast `qwen/qwen3.8-27b` PII-scrubbed cleanup only on longer / mixed-script utterances
     """
+    t0 = time.perf_counter()
     raw_bytes = await audio.read()
     filename, content_type = _validate_audio_upload(audio.filename or "complaint.webm", audio.content_type or "", raw_bytes)
 
@@ -108,49 +132,72 @@ async def transcribe_chief_complaint(
     if lang_code not in ALLOWED_VOICE_LANGS:
         lang_code = "auto"
 
+    primary_stt_model = (
+        settings.GROQ_STT_INDIC_MODEL
+        if lang_code in INDIC_ACCURACY_LANGS and settings.GROQ_STT_INDIC_MODEL
+        else settings.GROQ_STT_MODEL
+    )
+
     whisper_data = {
-        "model": settings.GROQ_STT_MODEL,
+        "model": primary_stt_model,
         "temperature": "0",
         "prompt": get_whisper_prompt(lang_code),
     }
     if lang_code != "auto":
         whisper_data["language"] = lang_code
 
-    try:
-        async with httpx.AsyncClient(timeout=25.0) as client:
+    stt_resp = None
+    used_stt_model = primary_stt_model
+    used_llm = False
+
+    async with _groq_client() as client:
+        try:
             stt_resp = await client.post(
                 "https://api.groq.com/openai/v1/audio/transcriptions",
                 headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
                 data=whisper_data,
                 files={"file": (filename, raw_bytes, content_type)},
             )
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail=f"Groq speech service unreachable: {exc}") from exc
+            if stt_resp.status_code != 200 and primary_stt_model != settings.GROQ_STT_MODEL:
+                fallback_data = {**whisper_data, "model": settings.GROQ_STT_MODEL}
+                used_stt_model = settings.GROQ_STT_MODEL
+                stt_resp = await client.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
+                    data=fallback_data,
+                    files={"file": (filename, raw_bytes, content_type)},
+                )
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"Groq speech service unreachable: {exc}") from exc
 
-    if stt_resp.status_code != 200:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Groq speech transcription failed ({stt_resp.status_code}).",
+        if stt_resp.status_code != 200:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Groq speech transcription failed ({stt_resp.status_code}).",
+            )
+
+        raw_transcript = (stt_resp.json().get("text") or "").strip()
+        if not raw_transcript or is_silence_hallucination(raw_transcript):
+            raise HTTPException(status_code=422, detail="No intelligible speech detected in recording.")
+
+        # Stage 1: Trained 7-language local OPD voice domain model & phonetic normalizer
+        local_norm = normalize_voice_transcript(raw_transcript, language=lang_code)
+        local_text = local_norm["text"] or raw_transcript
+
+        # F-07 Privacy Redaction: Scrub PII before sending text to external Groq LLM
+        scrubbed_text = scrub_pii_for_llm(local_text)
+        pii_scrubbed = scrubbed_text != local_text
+        formatted_complaint = scrubbed_text or local_text
+
+        # Stage 2: Fast LLM clinical typo polish only when local normalizer flags longer/mixed-script speech
+        word_count = len(formatted_complaint.split())
+        should_call_llm = bool(
+            settings.GROQ_TEXT_MODEL
+            and not local_norm.get("fast_path_ready", False)
+            and word_count >= 3
         )
-
-    raw_transcript = (stt_resp.json().get("text") or "").strip()
-    if not raw_transcript or raw_transcript.lower() in SILENCE_HALLUCINATIONS:
-        raise HTTPException(status_code=422, detail="No intelligible speech detected in recording.")
-
-    # Stage 1: Trained local OPD voice domain model & phonetic fever/multilingual normalizer
-    local_norm = normalize_voice_transcript(raw_transcript)
-    local_text = local_norm["text"] or raw_transcript
-
-    # F-07 Privacy Redaction: Scrub PII before sending text to external Groq LLM
-    scrubbed_text = scrub_pii_for_llm(local_text)
-    pii_scrubbed = scrubbed_text != local_text
-    formatted_complaint = scrubbed_text or local_text
-
-    # Stage 2: Groq LLM clinical transcription cleanup on multi-word phrases while preserving exact symptoms
-    word_count = len(formatted_complaint.split())
-    if settings.GROQ_TEXT_MODEL and (word_count >= 2 or local_norm["correction_applied"]):
-        try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+        if should_call_llm:
+            try:
                 chat_resp = await client.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={
@@ -163,37 +210,38 @@ async def transcribe_chief_complaint(
                             {
                                 "role": "system",
                                 "content": (
-                                    "You are an Indian OPD medical scribe cleaning raw voice-to-text transcripts into exact, concise chief complaint text. "
-                                    "Focus on accurate Indian-accented English, Hindi, Hinglish, and Telugu symptom phrasing (especially fever, high fever, chills, "
-                                    "body ache, bukhar, tez bukhar, बुखार, तेज़ बुखार, jwaram, chest pain, breathing difficulty). "
-                                    "Preserve EVERY stated symptom, severity ('high fever' vs 'fever'), duration ('since yesterday', 'for 3 days'), and negation without dropping time phrases, diagnosing, prescribing, or inventing unstated symptoms. "
-                                    "If the input is already a short clean complaint like 'Fever' or 'High fever', return it cleanly without trailing periods. "
-                                    "Reply with ONLY the cleaned chief complaint text."
+                                    "You are an Indian hospital OPD medical scribe. Clean ONLY ASR spelling/phonetic errors across "
+                                    "English, Hindi, Hinglish, Telugu, Tamil, Bengali, and Marathi chief complaints (e.g. fever, high fever, "
+                                    "chills, tez bukhar, बुखार, jwaram, జ్వరం, kaichal, காய்ச்சல், jwor, জ্বর, taap, ताप, chest pain, breathlessness). "
+                                    "Preserve EVERY stated symptom, severity, duration, language script/choice, and negation faithfully. "
+                                    "Never diagnose, prescribe, translate away user symptoms, or add unstated words. Reply ONLY with the cleaned text."
                                 ),
                             },
                             {"role": "user", "content": formatted_complaint},
                         ],
-                        "temperature": 0.05,
-                        "max_completion_tokens": 220,
+                        "temperature": 0.0,
+                        "max_completion_tokens": 140,
                     },
                 )
-            if chat_resp.status_code == 200:
-                candidate = (
-                    (chat_resp.json().get("choices") or [{}])[0]
-                    .get("message", {})
-                    .get("content", "")
-                    .strip()
-                )
-                candidate = re.sub(r'^["\']+|["\']+$', "", candidate).strip()
-                if candidate.endswith(".") and not candidate.endswith("..."):
-                    candidate = candidate[:-1].strip()
-                if candidate and 2 <= len(candidate) <= max(len(formatted_complaint) * 2 + 40, 120):
-                    if "high fever" in formatted_complaint.lower() and "fever" in candidate.lower() and "high" not in candidate.lower():
-                        candidate = formatted_complaint
-                    formatted_complaint = _polish_complaint_casing(candidate)
-        except httpx.HTTPError:
-            pass
+                if chat_resp.status_code == 200:
+                    used_llm = True
+                    raw_cand = (
+                        (chat_resp.json().get("choices") or [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                    )
+                    candidate = _THINK_TAG_RE.sub("", raw_cand).strip()
+                    candidate = re.sub(r'^["\']+|["\']+$', "", candidate).strip()
+                    if candidate.endswith(".") and not candidate.endswith("..."):
+                        candidate = candidate[:-1].strip()
+                    if candidate and 2 <= len(candidate) <= max(len(formatted_complaint) * 2 + 40, 140):
+                        if "high fever" in formatted_complaint.lower() and "fever" in candidate.lower() and "high" not in candidate.lower():
+                            candidate = formatted_complaint
+                        formatted_complaint = _polish_complaint_casing(candidate)
+            except httpx.HTTPError:
+                pass
 
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     return {
         "transcript": formatted_complaint,
         "raw_transcript": scrubbed_text if pii_scrubbed else raw_transcript,
@@ -203,8 +251,10 @@ async def transcribe_chief_complaint(
         "voice_model_version": local_norm.get("voice_model_version"),
         "normalization_method": local_norm.get("method"),
         "detected_languages": detect_complaint_languages(formatted_complaint),
-        "stt_model": settings.GROQ_STT_MODEL,
-        "text_model": settings.GROQ_TEXT_MODEL,
+        "stt_model": used_stt_model,
+        "text_model": settings.GROQ_TEXT_MODEL if used_llm else "local_fast_path",
+        "used_llm": used_llm,
+        "processing_ms": elapsed_ms,
         "language_hint": lang_code,
         "actor": user.username,
     }

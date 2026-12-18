@@ -9,6 +9,7 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.auth import get_optional_user, require_roles
+from backend.app.clinical_flags import build_patient_condition_summary, priority_sort_tuple
 from backend.app.database import get_db
 from backend.app.models import (
     AuditLog,
@@ -72,6 +73,16 @@ def get_queue(
             end_ref = end_ref.replace(tzinfo=timezone.utc)
         wait_minutes = max(0.0, round((end_ref - arr_dt).total_seconds() / 60.0, 1))
 
+        cond_summary = (
+            build_patient_condition_summary(
+                age=patient.age if patient else None,
+                intake=intake,
+                assessment=assessment,
+            )
+            if is_authenticated
+            else {"condition_badges": [], "vitals_summary": None}
+        )
+
         row = {
             "id": q.id,
             "patient_id": q.patient_id if is_authenticated else None,
@@ -89,6 +100,8 @@ def get_queue(
             "status": q.status,
             "chief_complaint": intake.chief_complaint if (is_authenticated and intake) else "Sign in required to view clinical details",
             "detected_languages": intake.detected_languages if (is_authenticated and intake) else [],
+            "condition_badges": cond_summary["condition_badges"],
+            "vitals_summary": cond_summary["vitals_summary"],
             "arrival_time": arr_dt.isoformat(),
             "waiting_minutes": wait_minutes,
             "escalation_triggered": assessment.escalation_triggered if assessment else False,
@@ -122,26 +135,16 @@ def get_queue(
 
         items.append(row)
 
-    # Ordering rule:
-    # 1. Active queue entries ordered strictly by confirmed_priority (unconfirmed items clearly grouped for review)
-    # 2. Arrival order preserved cleanly within equivalent priority groups
-    # 3. Completed/referred placed after active items
-    status_bucket = {
-        "referred_emergency": 0,
-        "awaiting_review": 1,
-        "waiting": 2,
-        "under_consultation": 3,
-        "completed": 4,
-    }
-
+    # Strict priority-first ordering: P1 -> P5 (urgent escalations/abstentions first), arrival order preserved inside ties
     def sort_key(item: dict):
-        st = item["status"]
-        # Confirmed priority always dictates ordering in waiting queue; awaiting_review sorts by urgency hint (preliminary or 0 if abstained/escalated)
-        if item["confirmed_priority"] is not None:
-            prio_key = item["confirmed_priority"]
-        else:
-            prio_key = 0 if item["requires_immediate_review"] else (item["preliminary_priority"] or 3)
-        return (status_bucket.get(st, 9), prio_key, item["arrival_time"])
+        return priority_sort_tuple(
+            status=item["status"],
+            confirmed_priority=item["confirmed_priority"],
+            preliminary_priority=item["preliminary_priority"],
+            requires_immediate_review=bool(item["requires_immediate_review"]),
+            abstained=bool(item["abstained"]),
+            arrival_iso_or_ts=item["arrival_time"],
+        )
 
     items.sort(key=sort_key)
 
@@ -190,6 +193,12 @@ def update_queue_status(
         )
 
     before_status = q.status
+    if before_status == "completed" and payload.status != "completed" and user.role != "admin":
+        raise HTTPException(
+            status_code=422,
+            detail="Completed consultations can only be reopened by an Administrator.",
+        )
+
     now = datetime.now(timezone.utc)
     q.status = payload.status
     if payload.status == "under_consultation" and q.consultation_started_at is None:

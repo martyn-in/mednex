@@ -3,19 +3,43 @@ import type { AuthSession } from "../types/mednex";
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || "";
 const SESSION_KEY = "mednex_auth_session";
 
+function isTokenExpired(token: string): boolean {
+  try {
+    const part = token.split(".")[0];
+    if (!part) return true;
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
 export function getStoredSession(): AuthSession | null {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as AuthSession;
+    const parsed = JSON.parse(raw) as AuthSession;
+    if (!parsed?.access_token || isTokenExpired(parsed.access_token)) {
+      sessionStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
 }
 
 export function storeSession(session: AuthSession | null): void {
-  if (!session) {
-    localStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY);
+  if (!session) return;
+  if (session.role === "admin") {
+    // Keep elevated admin tokens scoped strictly to the active browser tab session
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
   } else {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   }

@@ -7,7 +7,7 @@ import re
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
-CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
 
 def _sanitize_text(v: Optional[str]) -> Optional[str]:
@@ -113,10 +113,31 @@ class ClinicalReviewRequest(BaseModel):
     override_reason: Optional[str] = Field(default=None, max_length=1000)
     notes: Optional[str] = Field(default=None, max_length=1000)
 
+    @field_validator("confirmed_department", mode="before")
+    @classmethod
+    def _clean_dept(cls, v: Any) -> str:
+        return (_sanitize_text(str(v or "")) or "").strip()
+
+    @field_validator("override_reason", "notes", mode="before")
+    @classmethod
+    def _clean_opt_review_text(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = (_sanitize_text(str(v)) or "").strip()
+        return cleaned or None
+
 
 class QueueStatusUpdateRequest(BaseModel):
     status: Literal["awaiting_review", "waiting", "under_consultation", "completed", "referred_emergency"]
     notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _clean_queue_notes(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = (_sanitize_text(str(v)) or "").strip()
+        return cleaned or None
 
 
 class DepartmentUpdateRequest(BaseModel):
