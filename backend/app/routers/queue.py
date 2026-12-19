@@ -9,8 +9,14 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.auth import get_optional_user, require_roles
-from backend.app.clinical_flags import build_patient_condition_summary, priority_sort_tuple
+from backend.app.clinical_flags import (
+    build_patient_condition_summary,
+    compute_wait_sla,
+    get_priority_target_minutes,
+    priority_sort_tuple,
+)
 from backend.app.database import get_db
+from backend.app.safety_engine import load_active_rules
 from backend.app.models import (
     AuditLog,
     EscalationAlert,
@@ -31,14 +37,17 @@ def get_queue(
     priority: Optional[int] = Query(default=None, ge=1, le=5),
     status: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    breached_only: bool = Query(default=False),
     db: Session = Depends(get_db),
     user: Optional[UserAccount] = Depends(get_optional_user),
 ):
     is_authenticated = user is not None
     now = datetime.now(timezone.utc)
+    targets = get_priority_target_minutes(load_active_rules())
     entries = db.query(QueueEntry).all()
 
     items = []
+    breached_count = 0
     for q in entries:
         patient = db.query(Patient).filter(Patient.id == q.patient_id).first()
         assessment = db.query(TriageAssessment).filter(TriageAssessment.id == q.assessment_id).first()
@@ -76,6 +85,19 @@ def get_queue(
         if end_ref.tzinfo is None:
             end_ref = end_ref.replace(tzinfo=timezone.utc)
         wait_minutes = max(0.0, round((end_ref - arr_dt).total_seconds() / 60.0, 1))
+        sla = compute_wait_sla(
+            status=q.status,
+            confirmed_priority=q.confirmed_priority,
+            preliminary_priority=q.preliminary_priority,
+            requires_immediate_review=bool(assessment.requires_immediate_review) if assessment else False,
+            abstained=bool(assessment.abstained) if assessment else False,
+            waiting_minutes=wait_minutes,
+            target_minutes_map=targets,
+        )
+        if sla["wait_breached"]:
+            breached_count += 1
+        if breached_only and not sla["wait_breached"]:
+            continue
 
         cond_summary = (
             build_patient_condition_summary(
@@ -108,6 +130,9 @@ def get_queue(
             "vitals_summary": cond_summary["vitals_summary"],
             "arrival_time": arr_dt.isoformat(),
             "waiting_minutes": wait_minutes,
+            "target_review_minutes": sla["target_review_minutes"],
+            "wait_breached": sla["wait_breached"],
+            "wait_overdue_minutes": sla["wait_overdue_minutes"],
             "escalation_triggered": assessment.escalation_triggered if assessment else False,
             "triggered_rule_id": assessment.triggered_rule_id if (is_authenticated and assessment) else None,
             "abstained": assessment.abstained if assessment else False,
@@ -162,6 +187,7 @@ def get_queue(
     return {
         "items": items,
         "total": len(items),
+        "breached_count": breached_count,
         "unacknowledged_alert_count": len(active_alerts),
         "unacknowledged_alerts": [
             {
@@ -176,6 +202,93 @@ def get_queue(
             }
             for al in active_alerts
         ],
+    }
+
+
+@router.get("/queue/public-display")
+def get_public_waiting_display(
+    department: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """
+    Strictly ZERO-PII read-only feed for the public waiting-room TV display (/display).
+    Returns only token number, department, status, confirmed priority (never preliminary),
+    wait duration, called timestamp, and SLA breach flag.
+    """
+    now = datetime.now(timezone.utc)
+    targets = get_priority_target_minutes(load_active_rules())
+    entries = db.query(QueueEntry).filter(QueueEntry.status != "completed").all()
+    assessments = {a.id: a for a in db.query(TriageAssessment).all()}
+
+    public_items = []
+    departments_seen: set[str] = set()
+    for q in entries:
+        eff_dept = q.confirmed_department or q.recommended_department
+        departments_seen.add(eff_dept)
+        if department and department != "All" and eff_dept != department:
+            continue
+
+        arr_dt = q.arrival_time.replace(tzinfo=timezone.utc) if q.arrival_time.tzinfo is None else q.arrival_time
+        end_ref = q.consultation_started_at or now
+        if end_ref.tzinfo is None:
+            end_ref = end_ref.replace(tzinfo=timezone.utc)
+        wait_minutes = max(0.0, round((end_ref - arr_dt).total_seconds() / 60.0, 1))
+
+        assessment = assessments.get(q.assessment_id)
+        sla = compute_wait_sla(
+            status=q.status,
+            confirmed_priority=q.confirmed_priority,
+            preliminary_priority=q.preliminary_priority,
+            requires_immediate_review=bool(assessment.requires_immediate_review) if assessment else False,
+            abstained=bool(assessment.abstained) if assessment else False,
+            waiting_minutes=wait_minutes,
+            target_minutes_map=targets,
+        )
+        called_iso = None
+        if q.consultation_started_at is not None:
+            cs = q.consultation_started_at
+            if cs.tzinfo is None:
+                cs = cs.replace(tzinfo=timezone.utc)
+            called_iso = cs.isoformat()
+
+        public_items.append({
+            "token_number": q.token_number,
+            "priority_level": q.confirmed_priority if q.status != "awaiting_review" else None,
+            "department": eff_dept,
+            "status": q.status,
+            "waiting_minutes": wait_minutes,
+            "called_at": called_iso,
+            "wait_breached": sla["wait_breached"],
+            "_sort_key": priority_sort_tuple(
+                status=q.status,
+                confirmed_priority=q.confirmed_priority,
+                preliminary_priority=q.preliminary_priority,
+                requires_immediate_review=bool(assessment.requires_immediate_review) if assessment else False,
+                abstained=bool(assessment.abstained) if assessment else False,
+                arrival_iso_or_ts=arr_dt.isoformat(),
+            ),
+        })
+
+    public_items.sort(key=lambda x: x["_sort_key"])
+    for it in public_items:
+        it.pop("_sort_key", None)
+
+    now_serving = [it for it in public_items if it["status"] == "under_consultation"]
+    waiting_list = [it for it in public_items if it["status"] != "under_consultation"]
+    urgent_pending = sum(
+        1 for it in waiting_list if it["status"] == "referred_emergency" or it["priority_level"] in (1, 2)
+    )
+
+    return {
+        "updated_at": now.isoformat(),
+        "now_serving": now_serving,
+        "waiting": waiting_list,
+        "departments": sorted(departments_seen),
+        "counts": {
+            "serving": len(now_serving),
+            "waiting": len(waiting_list),
+            "urgent_pending": urgent_pending,
+        },
     }
 
 

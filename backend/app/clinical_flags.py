@@ -79,6 +79,74 @@ def priority_sort_tuple(
     return (is_completed, prio_rank, stage_order, arrival_iso_or_ts)
 
 
+def get_priority_target_minutes(rules_cfg: Dict[str, Any]) -> Dict[int, int]:
+    """Read official target review minutes per priority level (1..5) from active rubric JSON."""
+    defs = (rules_cfg.get("priority_scale") or {}).get("definitions") or {}
+    targets: Dict[int, int] = {}
+    for lvl in (1, 2, 3, 4, 5):
+        entry = defs.get(str(lvl)) or defs.get(lvl) or {}
+        if "target_review_minutes" in entry:
+            try:
+                targets[lvl] = int(entry["target_review_minutes"])
+            except (TypeError, ValueError):
+                continue
+    return targets
+
+
+def compute_wait_sla(
+    *,
+    status: str,
+    confirmed_priority: Optional[int],
+    preliminary_priority: Optional[int],
+    requires_immediate_review: bool,
+    abstained: bool,
+    waiting_minutes: float,
+    target_minutes_map: Dict[int, int],
+) -> Dict[str, Any]:
+    """
+    Compare an active pre-consultation patient's wait time against the rubric's target_review_minutes.
+    Never flags patients already under consultation or completed.
+    """
+    if status in ("under_consultation", "completed"):
+        return {
+            "target_review_minutes": None,
+            "wait_breached": False,
+            "wait_overdue_minutes": 0.0,
+        }
+
+    if status == "referred_emergency":
+        eff_lvl = confirmed_priority if confirmed_priority in (1, 2) else 1
+    elif confirmed_priority is not None:
+        eff_lvl = int(confirmed_priority)
+    elif requires_immediate_review or abstained:
+        eff_lvl = 2
+    elif preliminary_priority is not None:
+        eff_lvl = int(preliminary_priority)
+    else:
+        return {
+            "target_review_minutes": None,
+            "wait_breached": False,
+            "wait_overdue_minutes": 0.0,
+        }
+
+    target = target_minutes_map.get(eff_lvl)
+    if target is None:
+        return {
+            "target_review_minutes": None,
+            "wait_breached": False,
+            "wait_overdue_minutes": 0.0,
+        }
+
+    # For P1 (0 min target), trigger breach once waiting >= 1 min so brand-new arrivals aren't instantly red at 0.0m
+    breached = waiting_minutes >= 1.0 if target == 0 else waiting_minutes > float(target)
+    overdue = round(max(0.0, waiting_minutes - float(target)), 1) if breached else 0.0
+    return {
+        "target_review_minutes": target,
+        "wait_breached": breached,
+        "wait_overdue_minutes": overdue,
+    }
+
+
 def _validated_temp_c(temp: Optional[float], unit: Optional[str]) -> Tuple[Optional[float], Optional[str]]:
     if temp is None:
         return None, None

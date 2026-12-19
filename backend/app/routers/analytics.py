@@ -10,7 +10,12 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend.app.auth import get_optional_user, require_roles
-from backend.app.clinical_flags import build_patient_condition_summary, priority_sort_tuple
+from backend.app.clinical_flags import (
+    build_patient_condition_summary,
+    compute_wait_sla,
+    get_priority_target_minutes,
+    priority_sort_tuple,
+)
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.models import (
@@ -111,12 +116,41 @@ def get_dashboard(
             arrival_iso_or_ts=q.arrival_time,
         )
     )
+    rules_cfg = load_active_rules()
+    targets = get_priority_target_minutes(rules_cfg)
+    wait_breached_count = 0
+    for q in active_q:
+        a = assessment_by_id.get(q.assessment_id)
+        arr = q.arrival_time.replace(tzinfo=timezone.utc) if q.arrival_time.tzinfo is None else q.arrival_time
+        wm = round(max(0.0, (now - arr).total_seconds() / 60.0), 1)
+        sla = compute_wait_sla(
+            status=q.status,
+            confirmed_priority=q.confirmed_priority,
+            preliminary_priority=q.preliminary_priority,
+            requires_immediate_review=bool(a.requires_immediate_review) if a else False,
+            abstained=bool(a.abstained) if a else False,
+            waiting_minutes=wm,
+            target_minutes_map=targets,
+        )
+        if sla["wait_breached"]:
+            wait_breached_count += 1
+
     live_queue_preview = []
     for q in active_q[:8]:
         p = patient_by_id.get(q.patient_id)
         a = assessment_by_id.get(q.assessment_id)
         intake = intake_by_id.get(a.intake_record_id) if a else None
         arr = q.arrival_time.replace(tzinfo=timezone.utc) if q.arrival_time.tzinfo is None else q.arrival_time
+        wait_m = round(max(0.0, (now - arr).total_seconds() / 60.0), 1)
+        sla = compute_wait_sla(
+            status=q.status,
+            confirmed_priority=q.confirmed_priority,
+            preliminary_priority=q.preliminary_priority,
+            requires_immediate_review=bool(a.requires_immediate_review) if a else False,
+            abstained=bool(a.abstained) if a else False,
+            waiting_minutes=wait_m,
+            target_minutes_map=targets,
+        )
         cond_summary = (
             build_patient_condition_summary(
                 age=p.age if p else None,
@@ -136,7 +170,10 @@ def get_dashboard(
             "preliminary_priority": q.preliminary_priority,
             "department": q.confirmed_department or q.recommended_department,
             "status": q.status,
-            "waiting_minutes": round(max(0.0, (now - arr).total_seconds() / 60.0), 1),
+            "waiting_minutes": wait_m,
+            "target_review_minutes": sla["target_review_minutes"],
+            "wait_breached": sla["wait_breached"],
+            "wait_overdue_minutes": sla["wait_overdue_minutes"],
             "escalation_triggered": a.escalation_triggered if a else False,
             "abstained": a.abstained if a else False,
             "requires_immediate_review": a.requires_immediate_review if a else False,
@@ -144,7 +181,6 @@ def get_dashboard(
             "vitals_summary": cond_summary["vitals_summary"],
         })
 
-    rules_cfg = load_active_rules()
     model_registry.load()
 
     return {
@@ -158,6 +194,7 @@ def get_dashboard(
             "completed_consultations": completed_count,
             "referred_emergency": referred_count,
             "average_waiting_time_minutes": avg_wait,
+            "wait_breached_count": wait_breached_count,
         },
         "department_distribution": dept_dist,
         "priority_distribution": priority_dist,

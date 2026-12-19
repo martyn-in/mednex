@@ -16,6 +16,7 @@ export interface DashboardResponse {
     patients_awaiting_urgent_review: number;
     patients_under_consultation: number;
     completed_consultations: number;
+    wait_breached_count?: number;
   };
   department_distribution: Array<{ department: string; count: number }>;
   live_queue_preview: Array<{
@@ -29,6 +30,9 @@ export interface DashboardResponse {
     department: string;
     status: string;
     waiting_minutes: number;
+    target_review_minutes?: number | null;
+    wait_breached?: boolean;
+    wait_overdue_minutes?: number;
     abstained: boolean;
     condition_badges?: ConditionBadge[];
     vitals_summary?: VitalsSummary | null;
@@ -210,8 +214,16 @@ export const OverviewPanel: React.FC<{
       {/* Live Queue Snapshot + Department Load */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-8 rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#D5DFE5] flex items-center justify-between">
-            <h4 className="text-sm font-semibold text-[#091C26]">Priority OPD Queue</h4>
+          <div className="px-5 py-3.5 border-b border-[#D5DFE5] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h4 className="text-sm font-semibold text-[#091C26]">Priority OPD Queue</h4>
+              {(kpis.wait_breached_count || 0) > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-400 px-2 py-0.5 text-[11px] font-semibold text-amber-950 tabular-nums">
+                  <AlertTriangle className="h-3 w-3 text-amber-700 shrink-0" aria-hidden="true" />
+                  <span>{kpis.wait_breached_count} overdue</span>
+                </span>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => onOpenQueue()}
@@ -273,7 +285,13 @@ export const OverviewPanel: React.FC<{
                         <QueueStatusBadge status={item.status} />
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold tabular-nums text-[#425864]">
-                        {formatWaitDuration(item.waiting_minutes)}
+                        <div>{formatWaitDuration(item.waiting_minutes)}</div>
+                        {item.wait_breached && (
+                          <span className="mt-0.5 inline-flex items-center gap-0.5 rounded-full bg-amber-100 border border-amber-400 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950">
+                            <AlertTriangle className="h-2.5 w-2.5 text-amber-700 shrink-0" aria-hidden="true" />
+                            <span>+{Math.round(item.wait_overdue_minutes || 0)}m</span>
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}

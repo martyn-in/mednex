@@ -15,6 +15,7 @@ import {
   Plus,
   Settings,
   Stethoscope,
+  Tv,
   UserCheck,
   UserPlus,
   X,
@@ -191,7 +192,16 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
           })}
         </nav>
 
-        <div className="p-3 border-t border-white/75">
+        <div className="p-3 border-t border-white/75 space-y-1">
+          <a
+            href="/display"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#091C26] hover:bg-white/75 min-h-[40px]"
+          >
+            <Tv className="h-4 w-4 shrink-0 text-[#075E63]" aria-hidden="true" />
+            {!collapsed && <span>Waiting TV</span>}
+          </a>
           <Link
             to="/"
             className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#075E63] hover:bg-white/75 min-h-[40px]"

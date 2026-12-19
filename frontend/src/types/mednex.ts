@@ -71,6 +71,9 @@ export interface QueueItem {
   vitals_summary?: VitalsSummary | null;
   arrival_time: string;
   waiting_minutes: number;
+  target_review_minutes?: number | null;
+  wait_breached?: boolean;
+  wait_overdue_minutes?: number;
   escalation_triggered: boolean;
   triggered_rule_id: string | null;
   abstained: boolean;

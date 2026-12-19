@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   BellRing,
   Check,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   Search,
   ShieldAlert,
   Stethoscope,
+  Tv,
   X,
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
@@ -23,6 +25,7 @@ import type { ConditionBadge, DepartmentItem, EscalationAlertItem, QueueItem, Vi
 interface QueueResponse {
   items: QueueItem[];
   total: number;
+  breached_count?: number;
   unacknowledged_alerts: EscalationAlertItem[];
 }
 
@@ -68,6 +71,7 @@ export const QueuePanel: React.FC<{
   const [deptFilter, setDeptFilter] = useState(initialDeptFilter || "All");
   const [prioFilter, setPrioFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [breachedOnly, setBreachedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"default" | "wait_desc" | "arrival_desc">("default");
 
   const [drawerData, setDrawerData] = useState<PatientDrawerPayload | null>(null);
@@ -92,6 +96,7 @@ export const QueuePanel: React.FC<{
       if (deptFilter !== "All") params.set("department", deptFilter);
       if (prioFilter !== "All") params.set("priority", prioFilter);
       if (statusFilter !== "All") params.set("status", statusFilter);
+      if (breachedOnly) params.set("breached_only", "true");
       if (search.trim()) params.set("search", search.trim());
 
       const [qRes, dRes] = await Promise.all([
@@ -105,7 +110,7 @@ export const QueuePanel: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [deptFilter, prioFilter, statusFilter, search, notify]);
+  }, [deptFilter, prioFilter, statusFilter, breachedOnly, search, notify]);
 
   useEffect(() => {
     fetchQueue();
@@ -190,14 +195,40 @@ export const QueuePanel: React.FC<{
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={fetchQueue}
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Refresh Queue</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={breachedOnly}
+            onClick={() => setBreachedOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold min-h-[42px] transition-colors ${
+              breachedOnly
+                ? "bg-amber-700 text-white border-amber-700"
+                : (data?.breached_count || 0) > 0
+                ? "bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100"
+                : "bg-white text-[#425864] border-[#D5DFE5] hover:border-[#075E63]"
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Overdue ({data?.breached_count ?? 0})</span>
+          </button>
+          <a
+            href="/display"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-3.5 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[42px]"
+          >
+            <Tv className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Waiting TV</span>
+          </a>
+          <button
+            type="button"
+            onClick={fetchQueue}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Refresh Queue</span>
+          </button>
+        </div>
       </div>
 
       {data && data.unacknowledged_alerts.length > 0 && (
@@ -344,11 +375,20 @@ export const QueuePanel: React.FC<{
                           </div>
                         </div>
                       </td>
-                      <td className="px-2.5 py-3.5 align-top text-xs tabular-nums whitespace-nowrap">
+                      <td className="px-2.5 py-3.5 align-top text-xs tabular-nums">
                         <p className="font-semibold text-[#091C26]">{formatWaitDuration(item.waiting_minutes)}</p>
                         <p className="text-[#425864]">
                           {new Date(item.arrival_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </p>
+                        {item.wait_breached && (
+                          <span
+                            title={`Target ${item.target_review_minutes ?? 0}m exceeded — re-check vitals`}
+                            className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-400 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950 leading-tight"
+                          >
+                            <AlertTriangle className="h-2.5 w-2.5 text-amber-700 shrink-0" aria-hidden="true" />
+                            <span>+{Math.round(item.wait_overdue_minutes || 0)}m</span>
+                          </span>
+                        )}
                       </td>
                       <td className="px-2.5 py-3.5 align-top">
                         <PriorityBadge
@@ -433,7 +473,15 @@ export const QueuePanel: React.FC<{
                 <ConditionBadgeList badges={item.condition_badges} vitals={item.vitals_summary} maxVisible={3} />
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#091C26]">{item.effective_department}</span>
-                  <QueueStatusBadge status={item.status} />
+                  <div className="flex items-center gap-1.5">
+                    {item.wait_breached && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-400 px-2 py-0.5 text-[10px] font-semibold text-amber-950">
+                        <AlertTriangle className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                        <span>Overdue +{Math.round(item.wait_overdue_minutes || 0)}m</span>
+                      </span>
+                    )}
+                    <QueueStatusBadge status={item.status} />
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (

@@ -4,6 +4,7 @@ import { AuthProvider } from "./components/AuthContext";
 import { ToastProvider } from "./components/ToastProvider";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
 import { LandingPage } from "./pages/LandingPage";
+import { WaitingDisplayPage } from "./pages/WaitingDisplayPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { RegistrationPage } from "./pages/RegistrationPage";
 import { TriagePage } from "./pages/TriagePage";
@@ -24,6 +25,7 @@ export const App: React.FC = () => {
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<LandingPage />} />
+            <Route path="/display" element={<WaitingDisplayPage />} />
             <Route path="/about" element={<Navigate to="/" replace />} />
 
             <Route path="/workspace" element={<WorkspaceLayout />}>
