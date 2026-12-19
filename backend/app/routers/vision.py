@@ -187,46 +187,97 @@ async def assess_visual_check(
         finally:
             raw_bytes = b""
 
-    if not settings.GROQ_API_KEY:
+    if not settings.GEMINI_API_KEY and not settings.GROQ_API_KEY:
         raise HTTPException(
             status_code=503,
-            detail="Visual check service is not configured (missing GROQ_API_KEY on server). You can continue intake normally.",
+            detail="Visual check service is not configured (missing GEMINI_API_KEY / GROQ_API_KEY on server). You can continue intake normally.",
         )
 
-    user_content: List[dict] = [
-        {
-            "type": "text",
-            "text": (
-                f"Review these {len(verified_frames)} anonymized intake image(s) for visible urgency signs only. "
-                "Return strict JSON."
-            ),
-        }
-    ]
-    for mime, b64 in verified_frames:
-        user_content.append({
-            "type": "image_url",
-            "image_url": {"url": f"data:{mime};base64,{b64}"},
-        })
+    raw_content = ""
+    used_provider = "gemini" if settings.GEMINI_API_KEY else "groq"
 
     async with _groq_client() as client:
         try:
-            resp = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {settings.GROQ_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": settings.GROQ_VISION_MODEL,
-                    "messages": [
-                        {"role": "system", "content": _SYSTEM_PROMPT},
-                        {"role": "user", "content": user_content},
-                    ],
-                    "temperature": 0.0,
-                    "max_completion_tokens": 350,
-                    "response_format": {"type": "json_object"},
-                },
-            )
+            if settings.GEMINI_API_KEY:
+                parts: List[dict] = [
+                    {
+                        "text": (
+                            f"Review these {len(verified_frames)} anonymized intake image(s) for visible urgency signs only. "
+                            "Return strict JSON."
+                        )
+                    }
+                ]
+                for mime, b64 in verified_frames:
+                    parts.append({"inlineData": {"mimeType": mime, "data": b64}})
+
+                resp = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_VISION_MODEL}:generateContent",
+                    headers={
+                        "x-goog-api-key": settings.GEMINI_API_KEY,
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+                        "contents": [{"parts": parts}],
+                        "generationConfig": {
+                            "temperature": 0.0,
+                            "maxOutputTokens": 450,
+                            "responseMimeType": "application/json",
+                        },
+                    },
+                )
+                parts.clear()
+                if resp.status_code != 200:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"Visual check service unavailable ({resp.status_code}). Continue intake normally.",
+                    )
+                candidates = resp.json().get("candidates") or []
+                content_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+                raw_content = "".join(str(p.get("text") or "") for p in content_parts)
+            else:
+                user_content: List[dict] = [
+                    {
+                        "type": "text",
+                        "text": (
+                            f"Review these {len(verified_frames)} anonymized intake image(s) for visible urgency signs only. "
+                            "Return strict JSON."
+                        ),
+                    }
+                ]
+                for mime, b64 in verified_frames:
+                    user_content.append({
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{b64}"},
+                    })
+                resp = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": settings.GROQ_VISION_MODEL,
+                        "messages": [
+                            {"role": "system", "content": _SYSTEM_PROMPT},
+                            {"role": "user", "content": user_content},
+                        ],
+                        "temperature": 0.0,
+                        "max_completion_tokens": 350,
+                        "response_format": {"type": "json_object"},
+                    },
+                )
+                user_content.clear()
+                if resp.status_code != 200:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"Visual check service unavailable ({resp.status_code}). Continue intake normally.",
+                    )
+                raw_content = (
+                    (resp.json().get("choices") or [{}])[0]
+                    .get("message", {})
+                    .get("content", "")
+                )
         except httpx.HTTPError as exc:
             raise HTTPException(
                 status_code=503,
@@ -235,19 +286,7 @@ async def assess_visual_check(
         finally:
             # Drop base64 payloads from memory as soon as request completes
             verified_frames.clear()
-            user_content.clear()
 
-    if resp.status_code != 200:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Visual check service unavailable ({resp.status_code}). Continue intake normally.",
-        )
-
-    raw_content = (
-        (resp.json().get("choices") or [{}])[0]
-        .get("message", {})
-        .get("content", "")
-    )
     parsed = _parse_model_json(raw_content)
 
     # Filter strictly against allowlist + sanitize diagnosis/medication terms
@@ -315,5 +354,6 @@ async def assess_visual_check(
         "observations": observations,
         "sanitized": any_redacted,
         "images_retained": False,
+        "provider": used_provider,
         "processing_ms": round((time.perf_counter() - t0) * 1000.0, 1),
     }

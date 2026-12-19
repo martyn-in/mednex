@@ -204,6 +204,7 @@ def test_vision_strips_diagnosis_drops_unknown_signs_and_never_persists_images(
     client: TestClient, monkeypatch, caplog
 ):
     nurse_hdr = _login(client, "nurse", os.environ["MEDNEX_NURSE_PASSWORD"])
+    monkeypatch.setattr(vision_router.settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(vision_router.settings, "GROQ_API_KEY", "dummy-local-test-token")
     captured: dict = {}
 
@@ -285,7 +286,8 @@ def test_vision_strips_diagnosis_drops_unknown_signs_and_never_persists_images(
 def test_vision_poor_quality_and_service_unavailable(client: TestClient, monkeypatch):
     nurse_hdr = _login(client, "nurse", os.environ["MEDNEX_NURSE_PASSWORD"])
 
-    # Missing GROQ_API_KEY -> 503
+    # Missing BOTH keys -> 503
+    monkeypatch.setattr(vision_router.settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(vision_router.settings, "GROQ_API_KEY", "")
     missing_key = client.post(
         "/api/vision/assess",
@@ -330,6 +332,55 @@ def test_vision_poor_quality_and_service_unavailable(client: TestClient, monkeyp
     assert poor.status_code == 200
     assert poor.json()["no_reliable_observation"] is True
     assert poor.json()["observations"] == []
+
+
+def test_vision_gemini_primary_provider(client: TestClient, monkeypatch):
+    nurse_hdr = _login(client, "nurse", os.environ["MEDNEX_NURSE_PASSWORD"])
+    monkeypatch.setattr(vision_router.settings, "GEMINI_API_KEY", "dummy-gemini-test-key")
+    monkeypatch.setattr(vision_router.settings, "GROQ_API_KEY", "")
+    captured: dict = {}
+
+    payload = {
+        "image_quality": "good",
+        "observations": [
+            {"sign": "eye_injury", "confidence": 0.86, "evidence": "Visible redness around left eye, give aspirin"}
+        ],
+    }
+
+    class _DummyGeminiResp:
+        status_code = 200
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}}]}
+
+    class _FakeGeminiClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["json"] = json
+            return _DummyGeminiResp()
+
+    monkeypatch.setattr(vision_router.httpx, "AsyncClient", _FakeGeminiClient)
+    resp = client.post(
+        "/api/vision/assess",
+        headers=nurse_hdr,
+        data={"consent_confirmed": "true"},
+        files=[("images", ("eye.jpg", _VALID_JPEG, "image/jpeg"))],
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["provider"] == "gemini"
+    assert vision_router.settings.GEMINI_VISION_MODEL in captured["url"]
+    assert body["observations"][0]["red_flag_code"] == "RF_EYE_EMERGENCY"
+    assert not contains_forbidden_clinical_term(body["observations"][0]["evidence"])
 
 
 def test_confirmed_visual_findings_raise_only_and_unconfirmed_ignored():
