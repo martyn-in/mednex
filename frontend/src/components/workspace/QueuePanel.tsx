@@ -227,7 +227,11 @@ export const QueuePanel: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">
-            {activeView === "tv" ? "Waiting Room Token Display" : "Live Patient Queue"}
+            {activeView === "tv"
+              ? "Waiting Room Token Display"
+              : session?.role === "doctor"
+              ? "Doctor Portal — Patient Queue"
+              : "Live Patient Queue"}
           </h3>
           <p className="text-xs sm:text-sm text-[#425864]">
             {activeView === "tv"

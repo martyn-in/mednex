@@ -29,12 +29,12 @@ import { WorkspaceRoleGate } from "./workspace/WorkspaceRoleGate";
 import type { EscalationAlertItem } from "../types/mednex";
 
 const NAV_ITEMS = [
-  { label: "Overview", to: "/workspace", icon: LayoutDashboard, end: true, roles: ["nurse", "admin"] },
+  { label: "Overview", to: "/workspace", icon: LayoutDashboard, end: true, roles: ["nurse", "doctor", "admin"] },
   { label: "New Patient", to: "/workspace/register", icon: UserPlus, roles: ["nurse"] },
-  { label: "Patient Queue", to: "/workspace/queue", icon: ListChecks, roles: ["nurse", "admin"] },
-  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse"] },
-  { label: "Departments", to: "/workspace/departments", icon: Building2, roles: ["nurse", "admin"] },
-  { label: "Analytics", to: "/workspace/analytics", icon: BarChart3, roles: ["nurse", "admin"] },
+  { label: "Patient Queue", to: "/workspace/queue", icon: ListChecks, roles: ["nurse", "doctor", "admin"] },
+  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse", "doctor"] },
+  { label: "Departments", to: "/workspace/departments", icon: Building2, roles: ["nurse", "doctor", "admin"] },
+  { label: "Analytics", to: "/workspace/analytics", icon: BarChart3, roles: ["nurse", "doctor", "admin"] },
   { label: "Admin", to: "/workspace/settings", icon: Settings, roles: ["admin"] },
 ];
 

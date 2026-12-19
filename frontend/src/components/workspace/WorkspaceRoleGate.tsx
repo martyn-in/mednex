@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ClipboardPlus, Lock, ShieldCheck, UserCog } from "lucide-react";
+import { ArrowLeft, ArrowRight, ClipboardPlus, Lock, ShieldCheck, Stethoscope, UserCog } from "lucide-react";
 import { MedNexLogo } from "../MedNexLogo";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
 
 export const WorkspaceRoleGate: React.FC = () => {
-  const { login, enterClinicianWorkspace } = useAuth();
+  const { login, enterClinicianWorkspace, enterDoctorWorkspace } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [clinicianBusy, setClinicianBusy] = useState(false);
+  const [doctorBusy, setDoctorBusy] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
@@ -36,6 +37,21 @@ export const WorkspaceRoleGate: React.FC = () => {
       notify("error", "Unable to open Clinician workspace", "Please retry in a moment.");
     } finally {
       setClinicianBusy(false);
+    }
+  };
+
+  const handleOpenDoctor = async () => {
+    setDoctorBusy(true);
+    try {
+      await enterDoctorWorkspace();
+      notify("success", "Doctor Portal ready", "All patient details, vitals, red flags & consultation controls unlocked.");
+      if (location.pathname === "/workspace" || location.pathname === "/workspace/login") {
+        navigate("/workspace/queue", { replace: true });
+      }
+    } catch {
+      notify("error", "Unable to open Doctor portal", "Please retry in a moment.");
+    } finally {
+      setDoctorBusy(false);
     }
   };
 
@@ -78,16 +94,53 @@ export const WorkspaceRoleGate: React.FC = () => {
             Select Your Role
           </h1>
           <p className="text-xs sm:text-sm text-[#425864] max-w-md mx-auto">
-            Enter the Clinician workspace directly with one click, or sign in as Administrator below.
+            Enter the Doctor portal or Clinician triage workspace with one click, or sign in as Administrator below.
           </p>
         </div>
 
-        {/* Direct One-Click Clinician Entry Card (No login details required) */}
+        {/* Direct One-Click Doctor Portal Card */}
         <button
           type="button"
-          disabled={clinicianBusy}
+          disabled={doctorBusy || clinicianBusy}
+          onClick={handleOpenDoctor}
+          className="w-full text-left rounded-3xl p-6 transition-all border border-[#091C26]/20 bg-white/95 hover:bg-white hover:border-[#091C26] hover:shadow-md group disabled:opacity-60"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-4">
+              <span className="h-14 w-14 rounded-2xl bg-[#091C26] text-[#80DDD5] flex items-center justify-center shrink-0">
+                <Stethoscope className="h-7 w-7" aria-hidden="true" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">
+                    Doctor
+                  </h2>
+                  <span className="rounded-full bg-[#EAF6FA] text-[#075E63] px-2.5 py-0.5 text-[11px] font-semibold">
+                    Instant Access
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm font-medium text-[#075E63] mt-0.5">
+                  OPD Consultation Portal &amp; Full Patient Details
+                </p>
+                <p className="text-xs text-[#425864] mt-1.5 leading-relaxed max-w-lg">
+                  View all patient details directly in queue — vitals, complaints, history, medications, red flags — call tokens with voice announcement, and complete consultations.
+                </p>
+              </div>
+            </div>
+
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold group-hover:bg-[#075E63] transition-colors shrink-0 min-h-[42px]">
+              <span>{doctorBusy ? "Opening..." : "Open Doctor"}</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </span>
+          </div>
+        </button>
+
+        {/* Direct One-Click Clinician Entry Card */}
+        <button
+          type="button"
+          disabled={clinicianBusy || doctorBusy}
           onClick={handleOpenClinician}
-          className="w-full text-left rounded-3xl p-6 sm:p-7 transition-all border border-[#075E63]/35 bg-white/90 hover:bg-white hover:border-[#075E63] hover:shadow-md group disabled:opacity-60"
+          className="w-full text-left rounded-3xl p-6 transition-all border border-[#075E63]/35 bg-white/90 hover:bg-white hover:border-[#075E63] hover:shadow-md group disabled:opacity-60"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-4">
@@ -106,13 +159,13 @@ export const WorkspaceRoleGate: React.FC = () => {
                 <p className="text-xs sm:text-sm font-medium text-[#075E63] mt-0.5">
                   OPD Triage, Patient Registration &amp; Queue Desk
                 </p>
-                <p className="text-xs text-[#425864] mt-2 leading-relaxed max-w-lg">
-                  Register walk-in patients with voice complaint input, inspect deterministic safety rules and AI triage priority, manage OPD queues, and review analytics.
+                <p className="text-xs text-[#425864] mt-1.5 leading-relaxed max-w-lg">
+                  Register walk-in patients with voice &amp; photo intake, inspect deterministic safety rules and AI triage priority, and manage OPD queues.
                 </p>
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold group-hover:bg-[#075E63] transition-colors shrink-0 min-h-[42px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold group-hover:bg-[#091C26] transition-colors shrink-0 min-h-[42px]">
               <span>{clinicianBusy ? "Opening..." : "Open Clinician"}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </span>

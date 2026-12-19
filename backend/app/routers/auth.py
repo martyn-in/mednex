@@ -1,4 +1,4 @@
-"""Authentication and station session endpoints (passwordless Clinician click-entry + protected Admin login)."""
+"""Authentication and station session endpoints (passwordless Clinician & Doctor click-entry + protected Admin login)."""
 
 from __future__ import annotations
 
@@ -47,6 +47,39 @@ def enter_clinician_session(db: Session = Depends(get_db)):
     )
 
 
+@router.post("/doctor-session", response_model=LoginResponse)
+def enter_doctor_session(db: Session = Depends(get_db)):
+    """Open the Doctor Consultation Portal directly on click without manual credential entry."""
+    if db.query(UserAccount).count() == 0:
+        from backend.app.demo_seed import ensure_base_records
+
+        ensure_base_records(db)
+
+    doctor = db.query(UserAccount).filter(UserAccount.username == "doctor").first()
+    if not doctor:
+        doctor = UserAccount(
+            username="doctor",
+            full_name="OPD Doctor Consultation Desk",
+            role="doctor",
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            is_active=True,
+        )
+        db.add(doctor)
+        db.commit()
+        db.refresh(doctor)
+
+    if not doctor.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctor station is disabled.")
+
+    token = create_access_token(username=doctor.username, role="doctor", full_name=doctor.full_name)
+    return LoginResponse(
+        access_token=token,
+        username=doctor.username,
+        full_name=doctor.full_name,
+        role="doctor",
+    )
+
+
 @router.post("/login", response_model=LoginResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if db.query(UserAccount).count() == 0:
@@ -56,7 +89,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
     username = payload.username.strip()
     user = db.query(UserAccount).filter(UserAccount.username == username).first()
-    if not user or user.role == "doctor" or not verify_password(payload.password, user.password_hash):
+    if not user or not verify_password(payload.password, user.password_hash):
         db.add(
             AuditLog(
                 actor_username=username[:48] or "unknown",
