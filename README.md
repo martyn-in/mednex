@@ -105,7 +105,7 @@ cd frontend && npm install && npm run dev -- --host 127.0.0.1 --port 5173
 
 ## Visual check
 
-During patient registration, a clinician (`nurse` or `doctor` role) can run an optional **Visual check** using a photo or up to a 10-second camera clip (captured as 4 evenly spaced JPEG frames inside the browser, downscaled to ~1024 px — raw video is never uploaded). A file-upload fallback (`accept="image/*"`) is included for browsers that block camera access.
+During patient registration, a clinician (`nurse` or `doctor` role) can run an optional **Visual check** using a photo taken with the device camera (downscaled to ~1024 px JPEG in the browser). A file-upload fallback (`accept="image/*"`) is included for browsers that block camera access.
 
 - **Consent required:** Capture and upload buttons remain disabled until *"Patient (or guardian, for minors) consents to a photo for triage."* is ticked. Consent is recorded as text in the audit log.
 - **No image storage & no identity matching:** Images are processed strictly in memory via `POST /api/vision/assess` and discarded immediately — never written to SQLite, Convex, Vercel Blob, or logs. Patient name and code are never sent to the vision model, and no face recognition is performed.

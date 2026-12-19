@@ -1,15 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Camera,
-  Check,
-  Eye,
-  ShieldAlert,
-  Square,
-  Trash2,
-  Upload,
-  Video,
-  X,
-} from "lucide-react";
+import { Camera, Check, Eye, ShieldAlert, Trash2, Upload, X } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
@@ -41,10 +31,8 @@ interface VisionAssessResponse {
   processing_ms: number;
 }
 
-const MAX_FRAMES = 4;
-const MAX_VIDEO_SECONDS = 10;
+const MAX_PHOTOS = 4;
 const MAX_LONG_SIDE_PX = 1024;
-const FRAME_INTERVAL_MS = 2500;
 
 async function drawDownscaledJpegBlob(
   source: HTMLVideoElement | HTMLImageElement | ImageBitmap,
@@ -64,7 +52,7 @@ async function drawDownscaledJpegBlob(
     canvas.toBlob(
       (blob) => {
         if (blob) resolve(blob);
-        else reject(new Error("Could not encode JPEG frame"));
+        else reject(new Error("Could not encode JPEG photo"));
       },
       "image/jpeg",
       0.85
@@ -92,9 +80,7 @@ export const VisualCheckSection: React.FC<{
   onConfirmedChange: (findings: ConfirmedVisualFinding[]) => void;
 }> = ({ resetSignal, onConfirmedChange }) => {
   const [consent, setConsent] = useState(false);
-  const [cameraMode, setCameraMode] = useState<"idle" | "photo" | "video">("idle");
-  const [recordingVideo, setRecordingVideo] = useState(false);
-  const [videoSec, setVideoSec] = useState(0);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [serviceMessage, setServiceMessage] = useState<string | null>(null);
 
@@ -104,23 +90,13 @@ export const VisualCheckSection: React.FC<{
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const frameBlobsRef = useRef<Blob[]>([]);
-  const videoTimerRef = useRef<number | null>(null);
-  const frameTimerRef = useRef<number | null>(null);
+  const photoBlobsRef = useRef<Blob[]>([]);
   const previewUrlsRef = useRef<string[]>([]);
 
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
 
-  const stopCameraAndTimers = useCallback(() => {
-    if (videoTimerRef.current) {
-      window.clearInterval(videoTimerRef.current);
-      videoTimerRef.current = null;
-    }
-    if (frameTimerRef.current) {
-      window.clearInterval(frameTimerRef.current);
-      frameTimerRef.current = null;
-    }
+  const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -128,26 +104,24 @@ export const VisualCheckSection: React.FC<{
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-    setRecordingVideo(false);
-    setVideoSec(0);
-    setCameraMode("idle");
+    setCameraOpen(false);
   }, []);
 
   const revokePreviews = useCallback(() => {
     previewUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     previewUrlsRef.current = [];
     setPreviewUrls([]);
-    frameBlobsRef.current = [];
+    photoBlobsRef.current = [];
   }, []);
 
   const clearAllMediaAndState = useCallback(() => {
-    stopCameraAndTimers();
+    stopCamera();
     revokePreviews();
     setResult(null);
     setDecisions({});
     setServiceMessage(null);
     onConfirmedChange([]);
-  }, [stopCameraAndTimers, revokePreviews, onConfirmedChange]);
+  }, [stopCamera, revokePreviews, onConfirmedChange]);
 
   // Clear all media and consent when parent form resets / submits
   useEffect(() => {
@@ -160,10 +134,10 @@ export const VisualCheckSection: React.FC<{
   // Always release camera tracks and object URLs on unmount
   useEffect(() => {
     return () => {
-      stopCameraAndTimers();
+      stopCamera();
       revokePreviews();
     };
-  }, [stopCameraAndTimers, revokePreviews]);
+  }, [stopCamera, revokePreviews]);
 
   // Push only explicitly confirmed observations to parent registration form
   useEffect(() => {
@@ -182,7 +156,7 @@ export const VisualCheckSection: React.FC<{
     onConfirmedChange(confirmed);
   }, [result, decisions, onConfirmedChange]);
 
-  const submitFrames = useCallback(
+  const submitPhotos = useCallback(
     async (blobs: Blob[]) => {
       if (!blobs.length) return;
       if (!consent) {
@@ -197,14 +171,14 @@ export const VisualCheckSection: React.FC<{
       try {
         const fd = new FormData();
         fd.append("consent_confirmed", "true");
-        blobs.slice(0, MAX_FRAMES).forEach((blob, idx) => {
-          fd.append("images", blob, `frame_${idx + 1}.jpg`);
+        blobs.slice(0, MAX_PHOTOS).forEach((blob, idx) => {
+          fd.append("images", blob, `photo_${idx + 1}.jpg`);
         });
         // NOTE: Patient name and code are NEVER appended or sent to the vision endpoint.
         const res = await api.postForm<VisionAssessResponse>("/api/vision/assess", fd);
         setResult(res);
-        // Clear raw frame blobs from memory immediately after response
-        frameBlobsRef.current = [];
+        // Clear raw photo blobs from memory immediately after response
+        photoBlobsRef.current = [];
         previewUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
         previewUrlsRef.current = [];
         setPreviewUrls([]);
@@ -231,7 +205,7 @@ export const VisualCheckSection: React.FC<{
     [consent, notify]
   );
 
-  const openCamera = async (mode: "photo" | "video") => {
+  const openPhotoCamera = async () => {
     if (!consent) return;
     if (!session) {
       notify("warning", "Clinician session required", "Sign in as Clinician to use visual check.");
@@ -243,7 +217,7 @@ export const VisualCheckSection: React.FC<{
       return;
     }
 
-    stopCameraAndTimers();
+    stopCamera();
     revokePreviews();
     setResult(null);
     setDecisions({});
@@ -255,7 +229,7 @@ export const VisualCheckSection: React.FC<{
         audio: false,
       });
       streamRef.current = stream;
-      setCameraMode(mode);
+      setCameraOpen(true);
       requestAnimationFrame(() => {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -278,76 +252,18 @@ export const VisualCheckSection: React.FC<{
     try {
       const blob = await drawDownscaledJpegBlob(v, v.videoWidth, v.videoHeight);
       const url = URL.createObjectURL(blob);
-      stopCameraAndTimers();
+      stopCamera();
       previewUrlsRef.current = [url];
       setPreviewUrls([url]);
-      frameBlobsRef.current = [blob];
-      await submitFrames([blob]);
+      photoBlobsRef.current = [blob];
+      await submitPhotos([blob]);
     } catch {
       notify("error", "Capture failed", "Could not capture photo from camera.");
     }
   };
 
-  const finishVideoCapture = useCallback(async () => {
-    const collected = [...frameBlobsRef.current];
-    const v = videoRef.current;
-    if (collected.length < MAX_FRAMES && v && v.videoWidth > 0 && v.videoHeight > 0) {
-      try {
-        const last = await drawDownscaledJpegBlob(v, v.videoWidth, v.videoHeight);
-        collected.push(last);
-      } catch {
-        // ignore final frame error if earlier frames succeeded
-      }
-    }
-    stopCameraAndTimers();
-    if (!collected.length) {
-      notify("warning", "No video frames captured", "Try recording again or upload a photo.");
-      return;
-    }
-    await submitFrames(collected.slice(0, MAX_FRAMES));
-  }, [stopCameraAndTimers, submitFrames, notify]);
-
-  const startVideoFrameCapture = async () => {
-    const v = videoRef.current;
-    if (!v || v.videoWidth === 0 || v.videoHeight === 0) return;
-
-    frameBlobsRef.current = [];
-    revokePreviews();
-    setRecordingVideo(true);
-    setVideoSec(0);
-
-    const grabFrame = async () => {
-      const el = videoRef.current;
-      if (!el || el.videoWidth === 0 || frameBlobsRef.current.length >= MAX_FRAMES) return;
-      try {
-        const blob = await drawDownscaledJpegBlob(el, el.videoWidth, el.videoHeight);
-        frameBlobsRef.current.push(blob);
-        const url = URL.createObjectURL(blob);
-        previewUrlsRef.current = [...previewUrlsRef.current, url];
-        setPreviewUrls(previewUrlsRef.current);
-      } catch {
-        // skip dropped frame
-      }
-    };
-
-    // Grab first frame immediately, then evenly spaced frames up to 4 across 10 s
-    await grabFrame();
-    frameTimerRef.current = window.setInterval(() => {
-      void grabFrame();
-    }, FRAME_INTERVAL_MS);
-
-    let elapsed = 0;
-    videoTimerRef.current = window.setInterval(() => {
-      elapsed += 1;
-      setVideoSec(elapsed);
-      if (elapsed >= MAX_VIDEO_SECONDS) {
-        void finishVideoCapture();
-      }
-    }, 1000);
-  };
-
   const handleFileFallback = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).slice(0, MAX_FRAMES);
+    const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS);
     e.target.value = "";
     if (!files.length) return;
     if (!consent) {
@@ -359,7 +275,7 @@ export const VisualCheckSection: React.FC<{
       setAuthModalOpen(true);
       return;
     }
-    stopCameraAndTimers();
+    stopCamera();
     revokePreviews();
     setResult(null);
     setDecisions({});
@@ -375,8 +291,8 @@ export const VisualCheckSection: React.FC<{
       }
       previewUrlsRef.current = urls;
       setPreviewUrls(urls);
-      frameBlobsRef.current = blobs;
-      await submitFrames(blobs);
+      photoBlobsRef.current = blobs;
+      await submitPhotos(blobs);
     } catch {
       urls.forEach((u) => URL.revokeObjectURL(u));
       notify("error", "Invalid image", "Upload JPEG, PNG, or WebP images only (max 5 MB each).");
@@ -416,7 +332,7 @@ export const VisualCheckSection: React.FC<{
           <span>
             <span className="font-semibold">Patient (or guardian, for minors) consents to a photo for triage.</span>{" "}
             <span className="text-xs text-[#425864]">
-              Images are analyzed in memory and discarded immediately — never stored or linked to patient identity.
+              Photos are analyzed in memory and discarded immediately — never stored or linked to patient identity.
             </span>
           </span>
         </label>
@@ -424,22 +340,12 @@ export const VisualCheckSection: React.FC<{
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={!consent || analyzing || cameraMode !== "idle"}
-            onClick={() => openCamera("photo")}
+            disabled={!consent || analyzing || cameraOpen}
+            onClick={openPhotoCamera}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-4 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[38px] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Take photo</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!consent || analyzing || cameraMode !== "idle"}
-            onClick={() => openCamera("video")}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-4 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[38px] disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Video className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Record 10 s video</span>
           </button>
 
           <label
@@ -462,7 +368,7 @@ export const VisualCheckSection: React.FC<{
             />
           </label>
 
-          {(cameraMode !== "idle" || result || previewUrls.length > 0) && (
+          {(cameraOpen || result || previewUrls.length > 0) && (
             <button
               type="button"
               onClick={clearAllMediaAndState}
@@ -475,52 +381,22 @@ export const VisualCheckSection: React.FC<{
         </div>
       </div>
 
-      {/* Live Camera Preview (Photo or 10 s Browser-Frame Video Capture) */}
-      {cameraMode !== "idle" && (
+      {/* Live Camera Preview (Photo Capture Only) */}
+      {cameraOpen && (
         <div className="rounded-2xl border border-[#D5DFE5] bg-[#091C26] p-3 space-y-3">
           <div className="relative overflow-hidden rounded-xl bg-black aspect-video max-h-64 mx-auto">
             <video ref={videoRef} playsInline muted autoPlay className="w-full h-full object-cover" />
-            {recordingVideo && (
-              <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-red-700 text-white px-3 py-1 text-xs font-semibold tabular-nums">
-                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                Recording {videoSec}s / {MAX_VIDEO_SECONDS}s ({previewUrls.length}/{MAX_FRAMES} frames)
-              </span>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {cameraMode === "photo" && (
-              <button
-                type="button"
-                onClick={captureSinglePhoto}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-5 py-2 text-xs font-semibold hover:bg-[#00A896] min-h-[40px]"
-              >
-                <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Capture photo</span>
-              </button>
-            )}
-
-            {cameraMode === "video" && !recordingVideo && (
-              <button
-                type="button"
-                onClick={startVideoFrameCapture}
-                className="inline-flex items-center gap-1.5 rounded-full bg-red-700 text-white px-5 py-2 text-xs font-semibold hover:bg-red-800 min-h-[40px]"
-              >
-                <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Start 10 s capture (4 frames)</span>
-              </button>
-            )}
-
-            {cameraMode === "video" && recordingVideo && (
-              <button
-                type="button"
-                onClick={() => void finishVideoCapture()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#091C26] px-5 py-2 text-xs font-semibold min-h-[40px]"
-              >
-                <Square className="h-3.5 w-3.5 text-red-700" aria-hidden="true" />
-                <span>Stop &amp; Analyze</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={captureSinglePhoto}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-5 py-2 text-xs font-semibold hover:bg-[#00A896] min-h-[40px]"
+            >
+              <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Capture photo</span>
+            </button>
 
             <button
               type="button"
@@ -535,7 +411,7 @@ export const VisualCheckSection: React.FC<{
 
       {analyzing && (
         <div role="status" className="rounded-xl border border-[#80DDD5] bg-[#EAF6FA] px-4 py-3 text-xs font-semibold text-[#075E63]">
-          Checking anonymized frame(s) in memory for visible urgency signs…
+          Checking anonymized photo(s) in memory for visible urgency signs…
         </div>
       )}
 
