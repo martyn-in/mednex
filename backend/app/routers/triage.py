@@ -181,6 +181,13 @@ def review_triage_assessment(
         raise HTTPException(status_code=422, detail=f"Unknown department '{payload.confirmed_department}'.")
 
     queue_entry = db.query(QueueEntry).filter(QueueEntry.assessment_id == assessment.id).first()
+    if queue_entry and queue_entry.status in ("under_consultation", "completed"):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Triage assessment cannot be edited once the patient is in consultation or completed."
+            ),
+        )
     now = datetime.now(timezone.utc)
 
     prior_dept = (

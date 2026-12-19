@@ -313,6 +313,8 @@ export const TriagePanel: React.FC<{
   const latestIntake = detail?.intake_records[0];
   const latestReview = detail?.reviews[0] || null;
   const latestQueueEntry = detail?.queue_entries?.[0] || null;
+  const isReviewLocked =
+    latestQueueEntry?.status === "under_consultation" || latestQueueEntry?.status === "completed";
   const baselineDept =
     latestReview?.confirmed_department ||
     latestQueueEntry?.confirmed_department ||
@@ -556,7 +558,25 @@ export const TriagePanel: React.FC<{
             </div>
 
             {/* Clinician Confirmation Controls */}
-            <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-5 sm:p-6 space-y-4">
+            {isReviewLocked ? (
+              <div
+                role="status"
+                className="rounded-2xl border border-[#D5DFE5] bg-[#F8FAFC] p-5 sm:p-6 flex items-start gap-3"
+              >
+                <ShieldCheck className="h-5 w-5 text-[#075E63] shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <h4 className="text-sm font-semibold text-[#091C26]">
+                    {latestQueueEntry?.status === "under_consultation"
+                      ? "Patient is in consultation — editing locked"
+                      : "Consultation completed — editing locked"}
+                  </h4>
+                  <p className="text-xs text-[#425864] mt-1">
+                    Confirmed triage priority and department cannot be changed once consultation has started.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-5 sm:p-6 space-y-4">
               <div className="flex items-center gap-2 border-b border-[#D5DFE5] pb-3">
                 <ShieldCheck className="h-4 w-4 text-[#075E63]" aria-hidden="true" />
                 <h4 className="text-sm font-semibold text-[#091C26]">Clinician Review & Confirmation</h4>
@@ -680,6 +700,7 @@ export const TriagePanel: React.FC<{
                 </button>
               </div>
             </div>
+            )}
           </section>
         </div>
       )}

@@ -472,6 +472,10 @@ export const DepartmentsPage: React.FC = () => {
                       <td className="py-3 text-right">
                         {isAdmin ? (
                           <span className="text-[11px] font-medium text-[#425864]">View only</span>
+                        ) : item.status === "under_consultation" || item.status === "completed" ? (
+                          <span className="text-[11px] font-medium text-[#425864]">
+                            {item.status === "under_consultation" ? "In consultation" : "Completed"}
+                          </span>
                         ) : (
                           <button
                             type="button"

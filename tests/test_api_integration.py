@@ -482,6 +482,13 @@ def test_admin_blocked_from_register_and_assess_and_completed_removed_from_queue
         client.patch(f"/api/queue/{qid}/status", headers=nurse_hdr, json={"status": "under_consultation"}).status_code
         == 200
     )
+    # Once in consultation, editing triage assessment/review must be blocked (422)
+    locked_rev = client.post(
+        f"/api/triage/{aid}/review",
+        headers=nurse_hdr,
+        json={"action": "corrected", "confirmed_triage_level": 3, "confirmed_department": dept, "override_reason": "Try late edit"},
+    )
+    assert locked_rev.status_code == 422
     assert (
         client.patch(f"/api/queue/{qid}/status", headers=nurse_hdr, json={"status": "completed"}).status_code
         == 200

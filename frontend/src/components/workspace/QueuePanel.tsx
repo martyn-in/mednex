@@ -365,7 +365,7 @@ export const QueuePanel: React.FC<{
                       </td>
                       <td className="px-3 py-3.5 align-top" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {!isAdmin && (
+                          {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (
                             <button
                               type="button"
                               onClick={() => onInspectAssessment(item.patient_id)}
@@ -436,7 +436,7 @@ export const QueuePanel: React.FC<{
                   <QueueStatusBadge status={item.status} />
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {!isAdmin && (
+                  {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (
                     <button
                       type="button"
                       onClick={() => onInspectAssessment(item.patient_id)}
