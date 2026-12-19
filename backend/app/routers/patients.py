@@ -175,6 +175,27 @@ def register_patient(
         )
     )
 
+    confirmed_visuals = [
+        vf.sign
+        for vf in (payload.confirmed_visual_findings or [])
+        if vf.confirmed
+    ]
+    if confirmed_visuals:
+        db.add(
+            AuditLog(
+                actor_username=user.username,
+                actor_role=user.role,
+                action="visual_findings_confirmed",
+                entity_type="patient",
+                entity_id=str(patient.id),
+                after_state={"patient_code": patient.patient_code, "confirmed_signs": confirmed_visuals},
+                details=(
+                    f"Clinician {user.username} confirmed {len(confirmed_visuals)} visual observation(s) "
+                    f"for {patient.patient_code}: {', '.join(confirmed_visuals)}. No images stored."
+                ),
+            )
+        )
+
     assessment_obj = None
     queue_obj = None
     triage_output = None

@@ -197,8 +197,19 @@ def test_no_autonomous_diagnosis_or_prescription_in_output():
         "temperature": 36.7,
         "temperature_unit": "C",
         "spo2": 99,
+        "confirmed_visual_findings": [
+            {
+                "sign": "facial_swelling",
+                "confidence": 0.82,
+                "evidence": "Visible lip swelling, likely anaphylaxis, prescribe 10 mg steroid",
+                "confirmed": True,
+            }
+        ],
     })
     joined = " ".join(out["reasons"]).lower()
     assert "prescribe" not in joined
+    assert "anaphylaxis" not in joined
+    assert "steroid" not in joined
+    assert "10 mg" not in joined
     assert "no diagnosis or treatment is generated" in joined
     assert out["is_preliminary"] is True

@@ -17,7 +17,7 @@ from backend.app.config import settings
 from backend.app.database import Base, SessionLocal, engine
 from backend.app.demo_seed import ensure_base_records, seed_demo_patients
 from backend.app.models import Patient
-from backend.app.routers import analytics, auth, departments, patients, queue, simulation, system, triage, voice
+from backend.app.routers import analytics, auth, departments, patients, queue, simulation, system, triage, vision, voice
 from backend.app.triage_service import model_registry
 
 
@@ -54,6 +54,7 @@ app = FastAPI(
 
 MAX_JSON_BODY_BYTES = 2 * 1024 * 1024  # 2 MB limit for JSON payloads
 MAX_VOICE_BODY_BYTES = 11 * 1024 * 1024  # 11 MB limit for voice multipart uploads
+MAX_VISION_BODY_BYTES = 21 * 1024 * 1024  # 21 MB limit for visual check (up to 4 x 5 MB images + multipart overhead)
 
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
@@ -88,7 +89,12 @@ async def security_headers_middleware(request: Request, call_next):
     # Enforce request body size limits before handling
     content_length_hdr = request.headers.get("content-length")
     if content_length_hdr and content_length_hdr.isdigit():
-        limit = MAX_VOICE_BODY_BYTES if path == "/api/voice/transcribe" else MAX_JSON_BODY_BYTES
+        if path == "/api/vision/assess":
+            limit = MAX_VISION_BODY_BYTES
+        elif path == "/api/voice/transcribe":
+            limit = MAX_VOICE_BODY_BYTES
+        else:
+            limit = MAX_JSON_BODY_BYTES
         if int(content_length_hdr) > limit:
             return JSONResponse(
                 status_code=413,
@@ -105,7 +111,7 @@ async def security_headers_middleware(request: Request, call_next):
                     headers={"Retry-After": "60"},
                     content={"detail": "Too many authentication requests. Please retry in a minute."},
                 )
-        elif request.method == "POST" and path in ("/api/voice/transcribe", "/api/patients", "/api/triage"):
+        elif request.method == "POST" and path in ("/api/voice/transcribe", "/api/vision/assess", "/api/patients", "/api/triage"):
             if not _allow_request_rate(f"write:{ip}:{path}", max_hits=45, window_sec=60.0):
                 return JSONResponse(
                     status_code=429,
@@ -114,7 +120,7 @@ async def security_headers_middleware(request: Request, call_next):
                 )
 
     sync_needed = is_cloud_sync_enabled() and path.startswith("/api/")
-    if sync_needed and path not in ("/api/voice/transcribe", "/api/simulation", "/api/health"):
+    if sync_needed and path not in ("/api/voice/transcribe", "/api/vision/assess", "/api/simulation", "/api/health"):
         db = SessionLocal()
         try:
             hydrate_db_from_cloud(db)
@@ -128,7 +134,7 @@ async def security_headers_middleware(request: Request, call_next):
         sync_needed
         and request.method in ("POST", "PUT", "PATCH", "DELETE")
         and response.status_code < 400
-        and path not in ("/api/auth/login", "/api/auth/clinician-session", "/api/simulation", "/api/voice/transcribe")
+        and path not in ("/api/auth/login", "/api/auth/clinician-session", "/api/simulation", "/api/voice/transcribe", "/api/vision/assess")
     ):
         db = SessionLocal()
         try:
@@ -140,7 +146,7 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()"
     if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         response.headers["Pragma"] = "no-cache"
@@ -176,3 +182,4 @@ app.include_router(analytics.router)
 app.include_router(simulation.router)
 app.include_router(system.router)
 app.include_router(voice.router)
+app.include_router(vision.router)

@@ -29,6 +29,23 @@ class LoginResponse(BaseModel):
     role: str
 
 
+class ConfirmedVisualFinding(BaseModel):
+    sign: str = Field(..., min_length=2, max_length=64)
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    evidence: str = Field(default="", max_length=300)
+    confirmed: bool = True
+
+    @field_validator("sign", mode="before")
+    @classmethod
+    def _clean_sign(cls, v: Any) -> str:
+        return (_sanitize_text(str(v or "")) or "").strip().lower()
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def _clean_evidence(cls, v: Any) -> str:
+        return (_sanitize_text(str(v or "")) or "").strip()
+
+
 class PatientCreateRequest(BaseModel):
     patient_code: Optional[str] = Field(default=None, max_length=40)
     display_name: str = Field(..., min_length=1, max_length=120)
@@ -51,6 +68,7 @@ class PatientCreateRequest(BaseModel):
     is_demo_scenario: bool = False
     demo_scenario_key: Optional[str] = None
     run_triage_immediately: bool = True
+    confirmed_visual_findings: List[ConfirmedVisualFinding] = Field(default_factory=list, max_length=12)
 
     @field_validator("chief_complaint", "display_name")
     @classmethod
@@ -89,6 +107,7 @@ class TriageRequest(BaseModel):
     known_conditions: str = Field(default="", max_length=1000)
     current_medications: str = Field(default="", max_length=1000)
     additional_observations: str = Field(default="", max_length=2000)
+    confirmed_visual_findings: List[ConfirmedVisualFinding] = Field(default_factory=list, max_length=12)
     persist: bool = True
 
     @field_validator("display_name", "chief_complaint", mode="before")

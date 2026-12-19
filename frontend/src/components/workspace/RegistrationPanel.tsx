@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Mic, Send, Square } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
+import { VisualCheckSection, type ConfirmedVisualFinding } from "./VisualCheckSection";
 
 interface FormState {
   patient_code: string;
@@ -83,6 +84,12 @@ export const RegistrationPanel: React.FC<{
   const [transcribing, setTranscribing] = useState(false);
   const [voiceLang, setVoiceLang] = useState<"auto" | "en" | "hi" | "te" | "ta" | "bn" | "mr">("auto");
   const [inlineWarnings, setInlineWarnings] = useState<string[]>([]);
+  const [confirmedVisuals, setConfirmedVisuals] = useState<ConfirmedVisualFinding[]>([]);
+  const [visualResetSignal, setVisualResetSignal] = useState(0);
+
+  const handleConfirmedVisualsChange = useCallback((findings: ConfirmedVisualFinding[]) => {
+    setConfirmedVisuals(findings);
+  }, []);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -330,6 +337,7 @@ export const RegistrationPanel: React.FC<{
         is_demo_scenario: false,
         demo_scenario_key: null,
         run_triage_immediately: true,
+        confirmed_visual_findings: confirmedVisuals,
       });
 
       const fullPayload: RegisteredPatientResponse = {
@@ -351,6 +359,8 @@ export const RegistrationPanel: React.FC<{
         res.queue_entry ? `Token ${res.queue_entry.token_number} ready for clinical assessment.` : undefined
       );
       setForm(EMPTY_FORM);
+      setConfirmedVisuals([]);
+      setVisualResetSignal((n) => n + 1);
       onRegistered(res.patient.id, fullPayload);
     } catch (err) {
       notify("error", "Registration failed", err instanceof ApiError ? err.message : undefined);
@@ -395,7 +405,11 @@ export const RegistrationPanel: React.FC<{
           </button>
           <button
             type="button"
-            onClick={() => setForm(EMPTY_FORM)}
+            onClick={() => {
+              setForm(EMPTY_FORM);
+              setConfirmedVisuals([]);
+              setVisualResetSignal((n) => n + 1);
+            }}
             className="rounded-full border border-[#D5DFE5] bg-white/85 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[38px]"
           >
             Clear Form
@@ -783,6 +797,8 @@ export const RegistrationPanel: React.FC<{
             />
           </div>
         </fieldset>
+
+        <VisualCheckSection resetSignal={visualResetSignal} onConfirmedChange={handleConfirmedVisualsChange} />
 
         <div className="flex justify-end">
           <button

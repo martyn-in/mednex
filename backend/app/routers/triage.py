@@ -73,6 +73,7 @@ def execute_triage(
             "known_conditions": intake.known_conditions,
             "current_medications": intake.current_medications,
             "additional_observations": intake.additional_observations,
+            "confirmed_visual_findings": [vf.model_dump() for vf in (payload.confirmed_visual_findings or [])],
         }
         result = run_triage_inference(intake_dict)
 

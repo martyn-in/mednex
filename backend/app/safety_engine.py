@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 from backend.app.config import settings
+from backend.app.visual_safety import ALLOWED_VISUAL_SIGNS, sanitize_visual_evidence
 from ml.preprocess import compute_effective_age_years, evaluate_primer_vitals
 from ml.text_features import detect_complaint_languages, is_uninformative_complaint
 
@@ -270,6 +271,41 @@ class ClinicalSafetyEngine:
         for rf_code in primer_rfs:
             if rf_code not in red_flags:
                 red_flags.append(rf_code)
+
+        # 3b. Clinician-confirmed visual findings (can ONLY raise urgency, never lower it)
+        raw_visual_findings = intake.get("confirmed_visual_findings") or []
+        for vf in raw_visual_findings:
+            if isinstance(vf, dict):
+                is_confirmed = bool(vf.get("confirmed", True))
+                sign_key = str(vf.get("sign") or "").strip().lower()
+                raw_conf = vf.get("confidence", 0.0)
+                raw_ev = vf.get("evidence", "")
+            else:
+                is_confirmed = bool(getattr(vf, "confirmed", True))
+                sign_key = str(getattr(vf, "sign", "") or "").strip().lower()
+                raw_conf = getattr(vf, "confidence", 0.0)
+                raw_ev = getattr(vf, "evidence", "")
+
+            if not is_confirmed or sign_key not in ALLOWED_VISUAL_SIGNS:
+                continue
+
+            spec = ALLOWED_VISUAL_SIGNS[sign_key]
+            conf = _safe_float(raw_conf)
+            conf_pct = f"{max(0.0, min(1.0, conf)):.0%}" if conf is not None else "n/a"
+            clean_ev, _ = sanitize_visual_evidence(str(raw_ev or ""), sign_key=sign_key)
+            reason_line = f"Clinician-confirmed visual sign: {spec['label']} ({conf_pct}) — {clean_ev}"
+            rf_code = spec["red_flag_code"]
+            if rf_code not in red_flags:
+                red_flags.append(rf_code)
+            reasons.append(reason_line)
+            triggered_matches.append({
+                "rule_id": spec["rule_id"],
+                "name": f"Visual sign: {spec['label']}",
+                "override_triage_level": spec["override_level"],
+                "recommended_department": spec["department"],
+                "requires_immediate_clinical_review": True,
+                "reason": reason_line,
+            })
 
         escalation_triggered = len(triggered_matches) > 0
         best_rule = None

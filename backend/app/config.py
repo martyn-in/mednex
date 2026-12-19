@@ -56,6 +56,7 @@ class Settings:
     GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
     GROQ_STT_INDIC_MODEL: str = os.getenv("GROQ_STT_INDIC_MODEL", "whisper-large-v3")
     GROQ_TEXT_MODEL: str = os.getenv("GROQ_TEXT_MODEL", "qwen/qwen3.8-27b")
+    GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
     CONVEX_SITE_URL: str = os.getenv("MEDNEX_CONVEX_SITE_URL", "").strip().rstrip("/")
     CONVEX_SYNC_SECRET: str = os.getenv("MEDNEX_CONVEX_SYNC_SECRET", "").strip()
     BLOB_READ_WRITE_TOKEN: str = os.getenv("BLOB_READ_WRITE_TOKEN", os.getenv("VERCEL_BLOB_READ_WRITE_TOKEN", "")).strip()
