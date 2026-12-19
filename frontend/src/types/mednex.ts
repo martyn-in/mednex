@@ -67,6 +67,26 @@ export interface QueueItem {
   status: "awaiting_review" | "waiting" | "under_consultation" | "completed" | "referred_emergency";
   chief_complaint: string;
   detected_languages: string[];
+  symptom_duration_hours?: number | null;
+  systolic_bp?: number | null;
+  diastolic_bp?: number | null;
+  pulse_rate?: number | null;
+  temperature?: number | null;
+  temperature_unit?: string | null;
+  spo2?: number | null;
+  known_conditions?: string;
+  current_medications?: string;
+  additional_observations?: string;
+  latest_review?: {
+    reviewer_username: string;
+    reviewer_role: string;
+    action: string;
+    confirmed_triage_level: number;
+    confirmed_department: string;
+    override_reason: string | null;
+    notes: string | null;
+    created_at: string | null;
+  } | null;
   condition_badges?: ConditionBadge[];
   vitals_summary?: VitalsSummary | null;
   arrival_time: string;

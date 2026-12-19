@@ -407,197 +407,274 @@ export const QueuePanel: React.FC<{
           No patients match the selected filters.
         </div>
       ) : (
-        <>
-          {/* Desktop Fixed-Layout Glass Table (Zero Horizontal Scroll) */}
-          <div className="hidden lg:block rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs overflow-hidden">
-            <table className="w-full table-fixed text-left text-sm">
-              <thead className="bg-[#F8FAFC] text-xs font-semibold text-[#425864] border-b border-[#D5DFE5]">
-                <tr>
-                  <th className="w-[29%] px-3.5 py-3">Patient / Token</th>
-                  <th className="w-[10%] px-2.5 py-3">Wait</th>
-                  <th className="w-[20%] px-2.5 py-3">Priority</th>
-                  <th className="w-[15%] px-2.5 py-3">Department</th>
-                  <th className="w-[13%] px-2.5 py-3">Status</th>
-                  <th className="w-[13%] px-3 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#D5DFE5]">
-                {sortedItems.map((item) => {
-                  const urgent = item.requires_immediate_review || item.escalation_triggered;
-                  return (
-                    <tr
-                      key={item.id}
-                      onClick={() => openDrawer(item.patient_id)}
-                      className={`cursor-pointer transition-colors hover:bg-[#F8FAFC] ${
-                        urgent ? "bg-red-50/40" : ""
-                      }`}
-                    >
-                      <td className="px-3.5 py-3.5 align-top break-words">
-                        <div className="flex items-start gap-2 min-w-0">
-                          {urgent && <ShieldAlert className="h-4 w-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />}
-                          <div className="min-w-0">
-                            <p className="font-semibold text-[#091C26] truncate" title={item.display_name}>
-                              {item.display_name}
-                            </p>
-                            <p className="text-xs text-[#425864] tabular-nums">
-                              {item.token_number} · {item.patient_code}
-                            </p>
-                            <ConditionBadgeList
-                              badges={item.condition_badges}
-                              vitals={item.vitals_summary}
-                              maxVisible={3}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-2.5 py-3.5 align-top text-xs tabular-nums">
-                        <p className="font-semibold text-[#091C26]">{formatWaitDuration(item.waiting_minutes)}</p>
-                        <p className="text-[#425864]">
-                          {new Date(item.arrival_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                        </p>
-                        {item.wait_breached && (
-                          <span
-                            title={`Target ${item.target_review_minutes ?? 0}m exceeded — re-check vitals`}
-                            className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-400 px-1.5 py-0.5 text-[10px] font-semibold text-amber-950 leading-tight"
-                          >
-                            <AlertTriangle className="h-2.5 w-2.5 text-amber-700 shrink-0" aria-hidden="true" />
-                            <span>+{Math.round(item.wait_overdue_minutes || 0)}m</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-2.5 py-3.5 align-top">
-                        <PriorityBadge
-                          level={item.confirmed_priority ?? item.preliminary_priority}
-                          isPreliminary={item.confirmed_priority === null}
-                          abstained={item.abstained && item.confirmed_priority === null}
-                        />
-                      </td>
-                      <td className="px-2.5 py-3.5 align-top text-xs font-semibold text-[#091C26] break-words">
-                        {item.effective_department}
-                      </td>
-                      <td className="px-2.5 py-3.5 align-top">
-                        <QueueStatusBadge status={item.status} />
-                      </td>
-                      <td className="px-3 py-3.5 align-top" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (
-                            <button
-                              type="button"
-                              onClick={() => onInspectAssessment(item.patient_id)}
-                              className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63] whitespace-nowrap"
-                            >
-                              <Stethoscope className="h-3.5 w-3.5 text-[#075E63] shrink-0" aria-hidden="true" />
-                              <span>Assess</span>
-                            </button>
-                          )}
+        <div className="space-y-4">
+          {sortedItems.map((item) => {
+            const urgent = item.requires_immediate_review || item.escalation_triggered;
+            const bpText =
+              item.systolic_bp !== null && item.systolic_bp !== undefined &&
+              item.diastolic_bp !== null && item.diastolic_bp !== undefined
+                ? `${item.systolic_bp}/${item.diastolic_bp} mmHg`
+                : item.vitals_summary?.bp_display || "Not recorded";
+            const pulseText =
+              item.pulse_rate !== null && item.pulse_rate !== undefined
+                ? `${item.pulse_rate} bpm`
+                : item.vitals_summary?.pulse_rate !== null && item.vitals_summary?.pulse_rate !== undefined
+                ? `${item.vitals_summary.pulse_rate} bpm`
+                : "Not recorded";
+            const tempText =
+              item.temperature !== null && item.temperature !== undefined
+                ? `${item.temperature} ${item.temperature_unit === "F" ? "°F" : item.temperature_unit === "C" ? "°C" : item.temperature_unit || ""}`.trim()
+                : item.vitals_summary?.temp_display || "Not recorded";
+            const spo2Text =
+              item.spo2 !== null && item.spo2 !== undefined
+                ? `${item.spo2}%`
+                : item.vitals_summary?.spo2 !== null && item.vitals_summary?.spo2 !== undefined
+                ? `${item.vitals_summary.spo2}%`
+                : "Not recorded";
+            const confText =
+              item.calibrated_confidence !== null && item.calibrated_confidence !== undefined
+                ? `${Math.round(item.calibrated_confidence * 100)}%`
+                : "—";
 
-                          {(item.status === "waiting" || item.status === "referred_emergency") && (
-                            <button
-                              type="button"
-                              onClick={() => handleStatusChange(item.id, "under_consultation", item)}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-2.5 py-1.5 text-xs font-semibold hover:bg-[#075E63] whitespace-nowrap"
-                            >
-                              <Play className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>{item.status === "referred_emergency" ? "Urgent Consult" : "Consult"}</span>
-                            </button>
-                          )}
-                          {item.status === "under_consultation" && (
-                            <button
-                              type="button"
-                              onClick={() => handleStatusChange(item.id, "completed")}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#075E63] text-white px-2.5 py-1.5 text-xs font-semibold hover:bg-[#091C26] whitespace-nowrap"
-                            >
-                              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>Complete</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile & Tablet Responsive Cards (No Horizontal Scroll) */}
-          <div className="lg:hidden space-y-3">
-            {sortedItems.map((item) => (
+            return (
               <article
                 key={item.id}
-                className={`rounded-2xl border p-4 space-y-3 bg-white ${
-                  item.escalation_triggered || item.requires_immediate_review
-                    ? "border-red-300"
-                    : "border-[#D5DFE5]"
+                className={`rounded-2xl border p-4 sm:p-5 space-y-4 transition-shadow hover:shadow-sm ${
+                  urgent
+                    ? "border-red-300 bg-red-50/45"
+                    : item.wait_breached
+                    ? "border-amber-300 bg-amber-50/30"
+                    : "border-[#D5DFE5] bg-white/90"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h4 className="font-semibold text-[#091C26]">{item.display_name}</h4>
-                    <p className="text-xs text-[#425864]">
-                      {item.token_number} · {item.patient_code}
-                    </p>
+                {/* Header: Identity, Token, Demographics, Priority, Dept, Status */}
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 border-b border-[#D5DFE5]/70 pb-3.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {urgent && (
+                      <ShieldAlert className="h-5 w-5 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <h4 className="font-display text-base sm:text-lg font-bold text-[#091C26]">
+                          {item.display_name}
+                        </h4>
+                        <span className="rounded-full bg-[#091C26] text-white px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+                          {item.token_number}
+                        </span>
+                        <span className="text-xs font-mono font-semibold text-[#425864]">
+                          {item.patient_code}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#425864]">
+                        <span>
+                          Age: <strong className="text-[#091C26]">{item.age ?? "Not recorded"}</strong>
+                        </span>
+                        <span>
+                          Sex: <strong className="text-[#091C26] capitalize">{item.sex || "Unknown"}</strong>
+                        </span>
+                        <span>
+                          Arrived:{" "}
+                          <strong className="text-[#091C26] tabular-nums">
+                            {new Date(item.arrival_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </strong>
+                        </span>
+                        <span>
+                          Wait:{" "}
+                          <strong className="text-[#091C26] tabular-nums">
+                            {formatWaitDuration(item.waiting_minutes)}
+                          </strong>
+                        </span>
+                        {item.symptom_duration_hours !== null && item.symptom_duration_hours !== undefined && (
+                          <span>
+                            Duration: <strong className="text-[#091C26] tabular-nums">{item.symptom_duration_hours}h</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <PriorityBadge
-                    level={item.confirmed_priority ?? item.preliminary_priority}
-                    isPreliminary={item.confirmed_priority === null}
-                    abstained={item.abstained && item.confirmed_priority === null}
-                  />
-                </div>
-                <p className="text-xs text-[#425864]">{item.chief_complaint}</p>
-                <ConditionBadgeList badges={item.condition_badges} vitals={item.vitals_summary} maxVisible={3} />
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#091C26]">{item.effective_department}</span>
-                  <div className="flex items-center gap-1.5">
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <PriorityBadge
+                      level={item.confirmed_priority ?? item.preliminary_priority}
+                      isPreliminary={item.confirmed_priority === null}
+                      abstained={item.abstained && item.confirmed_priority === null}
+                    />
+                    <span className="rounded-full bg-[#EAF6FA] border border-[#80DDD5] px-3 py-1 text-xs font-semibold text-[#075E63]">
+                      {item.effective_department}
+                    </span>
+                    <QueueStatusBadge status={item.status} />
                     {item.wait_breached && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-400 px-2 py-0.5 text-[10px] font-semibold text-amber-950">
-                        <AlertTriangle className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                      <span
+                        title={`Target ${item.target_review_minutes ?? 0}m exceeded — re-check vitals`}
+                        className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-400 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950"
+                      >
+                        <AlertTriangle className="h-3 w-3 text-amber-700 shrink-0" aria-hidden="true" />
                         <span>Overdue +{Math.round(item.wait_overdue_minutes || 0)}m</span>
                       </span>
                     )}
-                    <QueueStatusBadge status={item.status} />
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2 pt-1">
+
+                {/* Chief Complaint & Red Flags */}
+                <div className="space-y-2">
+                  <div className="rounded-xl bg-[#F8FAFC] border border-[#D5DFE5]/80 px-3.5 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#075E63]">
+                        Chief Complaint
+                      </span>
+                      {item.detected_languages?.length > 0 && (
+                        <span className="text-[10px] font-medium text-[#425864]">
+                          Language: {item.detected_languages.join(", ")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm font-medium text-[#091C26] leading-relaxed break-words">
+                      {item.chief_complaint}
+                    </p>
+                  </div>
+
+                  <ConditionBadgeList badges={item.condition_badges} maxVisible={10} />
+
+                  {item.detected_red_flags?.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-red-800">
+                        Red Flags:
+                      </span>
+                      {item.detected_red_flags.map((rf) => (
+                        <span
+                          key={rf}
+                          className="rounded-full bg-red-100 border border-red-300 px-2 py-0.5 text-[10px] font-mono font-bold text-red-950"
+                        >
+                          {rf}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Full Vitals Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Blood Pressure</p>
+                    <p className="font-semibold text-[#091C26] mt-0.5 tabular-nums">{bpText}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Pulse Rate</p>
+                    <p className="font-semibold text-[#091C26] mt-0.5 tabular-nums">{pulseText}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Temperature</p>
+                    <p className="font-semibold text-[#091C26] mt-0.5 tabular-nums">{tempText}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">SpO2</p>
+                    <p className="font-semibold text-[#091C26] mt-0.5 tabular-nums">{spo2Text}</p>
+                  </div>
+                  <div className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Model Conf.</p>
+                    <p className="font-semibold text-[#075E63] mt-0.5 tabular-nums">{confText}</p>
+                  </div>
+                </div>
+
+                {/* History, Medications & Observations */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-[#D5DFE5]/80 bg-[#F8FAFC]/80 px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Medical History</p>
+                    <p className="text-[#091C26] mt-0.5 break-words">
+                      {item.known_conditions?.trim() ? item.known_conditions : "None reported"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#D5DFE5]/80 bg-[#F8FAFC]/80 px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Current Medications</p>
+                    <p className="text-[#091C26] mt-0.5 break-words">
+                      {item.current_medications?.trim() ? item.current_medications : "None reported"}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#D5DFE5]/80 bg-[#F8FAFC]/80 px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-wider text-[#425864] font-semibold">Nurse Observations</p>
+                    <p className="text-[#091C26] mt-0.5 break-words">
+                      {item.additional_observations?.trim() ? item.additional_observations : "None recorded"}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Triage Notes / Safety Rule / Latest Clinician Review */}
+                {(item.triggered_rule_id || item.abstention_reason || item.latest_review || item.reasons?.length > 0) && (
+                  <div className="rounded-xl border border-[#D5DFE5]/80 bg-[#EAF6FA]/40 px-3.5 py-2.5 space-y-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {item.triggered_rule_id && (
+                        <span className="font-mono font-bold text-[#075E63]">
+                          Rule: {item.triggered_rule_id}
+                        </span>
+                      )}
+                      {item.latest_review && (
+                        <span className="font-semibold text-[#091C26]">
+                          Reviewed by {item.latest_review.reviewer_username} ({item.latest_review.action}) → P
+                          {item.latest_review.confirmed_triage_level} · {item.latest_review.confirmed_department}
+                          {item.latest_review.override_reason ? ` (${item.latest_review.override_reason})` : ""}
+                        </span>
+                      )}
+                    </div>
+                    {item.abstention_reason && (
+                      <p className="text-amber-950 font-medium">Abstained: {item.abstention_reason}</p>
+                    )}
+                    {item.reasons?.length > 0 && (
+                      <p className="text-[#425864] leading-snug break-words">
+                        {item.reasons.slice(0, 3).join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Actions */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-[#D5DFE5]/60">
+                  <button
+                    type="button"
+                    onClick={() => openDrawer(item.patient_id)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-3.5 py-2 text-xs font-semibold text-[#425864] hover:border-[#075E63] hover:text-[#091C26] min-h-[38px]"
+                  >
+                    <History className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                    <span>Audit &amp; Timeline</span>
+                  </button>
+
                   {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (
                     <button
                       type="button"
                       onClick={() => onInspectAssessment(item.patient_id)}
-                      className="flex-1 rounded-full border border-[#D5DFE5] bg-white py-2 text-xs font-semibold text-[#091C26] min-h-[42px]"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-4 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[38px]"
                     >
-                      Assess
+                      <Stethoscope className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Assess</span>
                     </button>
                   )}
+
                   {(item.status === "waiting" || item.status === "referred_emergency") && (
                     <button
                       type="button"
                       onClick={() => handleStatusChange(item.id, "under_consultation", item)}
-                      className="flex-1 rounded-full bg-[#075E63] text-white py-2 text-xs font-semibold min-h-[42px]"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-4 py-2 text-xs font-semibold hover:bg-[#075E63] min-h-[38px]"
                     >
-                      Consult
+                      <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{item.status === "referred_emergency" ? "Urgent Consult" : "Consult"}</span>
                     </button>
                   )}
+
                   {item.status === "under_consultation" && (
                     <button
                       type="button"
                       onClick={() => handleStatusChange(item.id, "completed")}
-                      className="flex-1 rounded-full bg-[#075E63] text-white py-2 text-xs font-semibold min-h-[42px]"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[38px]"
                     >
-                      Complete
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Complete</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => openDrawer(item.patient_id)}
-                    className="flex-1 rounded-full bg-[#091C26] text-white py-2 text-xs font-semibold min-h-[42px]"
-                  >
-                    Details
-                  </button>
                 </div>
               </article>
-            ))}
-          </div>
-        </>
+            );
+          })}
+        </div>
       )}
         </>
       )}

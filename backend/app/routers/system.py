@@ -56,6 +56,34 @@ def health_check(db: Session = Depends(get_db)):
     }
 
 
+@router.get("/admin/model-tests")
+def get_admin_model_tests(
+    user: UserAccount = Depends(require_roles(["admin"])),
+):
+    """Admin-only view of the last verified pytest run across ML, safety, voice, vision, SLA, and API suites."""
+    report_path = settings.RULES_PATH.parent / "model_test_report.json"
+    if not report_path.exists():
+        return {
+            "available": False,
+            "message": "No verified test report generated yet. Run: python3 -m ml.generate_test_report",
+            "command": "python3 -m pytest -v tests/",
+            "summary": None,
+            "suites": [],
+        }
+    try:
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to read model test report: {exc}") from exc
+
+    model_registry.load()
+    return {
+        "available": True,
+        "model_version": model_registry.manifest.get("model_version") if model_registry.manifest else "untrained",
+        "dataset_source": model_registry.manifest.get("dataset_source") if model_registry.manifest else "none",
+        **payload,
+    }
+
+
 @router.get("/audit-logs")
 def get_audit_logs(
     action: Optional[str] = Query(default=None),

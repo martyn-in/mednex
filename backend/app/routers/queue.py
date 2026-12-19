@@ -19,6 +19,7 @@ from backend.app.database import get_db
 from backend.app.safety_engine import load_active_rules
 from backend.app.models import (
     AuditLog,
+    ClinicalReview,
     EscalationAlert,
     Patient,
     PatientIntakeRecord,
@@ -62,6 +63,14 @@ def get_queue(
             db.query(EscalationAlert)
             .filter(EscalationAlert.assessment_id == q.assessment_id, EscalationAlert.acknowledged == False)
             .all()
+        )
+        latest_review = (
+            db.query(ClinicalReview)
+            .filter(ClinicalReview.assessment_id == q.assessment_id)
+            .order_by(desc(ClinicalReview.id))
+            .first()
+            if is_authenticated
+            else None
         )
 
         eff_dept = q.confirmed_department or q.recommended_department
@@ -126,6 +135,30 @@ def get_queue(
             "status": q.status,
             "chief_complaint": intake.chief_complaint if (is_authenticated and intake) else "Sign in required to view clinical details",
             "detected_languages": intake.detected_languages if (is_authenticated and intake) else [],
+            "symptom_duration_hours": intake.symptom_duration_hours if (is_authenticated and intake) else None,
+            "systolic_bp": intake.systolic_bp if (is_authenticated and intake) else None,
+            "diastolic_bp": intake.diastolic_bp if (is_authenticated and intake) else None,
+            "pulse_rate": intake.pulse_rate if (is_authenticated and intake) else None,
+            "temperature": intake.temperature if (is_authenticated and intake) else None,
+            "temperature_unit": intake.temperature_unit if (is_authenticated and intake) else None,
+            "spo2": intake.spo2 if (is_authenticated and intake) else None,
+            "known_conditions": intake.known_conditions if (is_authenticated and intake) else "",
+            "current_medications": intake.current_medications if (is_authenticated and intake) else "",
+            "additional_observations": intake.additional_observations if (is_authenticated and intake) else "",
+            "latest_review": (
+                {
+                    "reviewer_username": latest_review.reviewer_username,
+                    "reviewer_role": latest_review.reviewer_role,
+                    "action": latest_review.action,
+                    "confirmed_triage_level": latest_review.confirmed_triage_level,
+                    "confirmed_department": latest_review.confirmed_department,
+                    "override_reason": latest_review.override_reason,
+                    "notes": latest_review.notes,
+                    "created_at": latest_review.created_at.isoformat() if latest_review.created_at else None,
+                }
+                if latest_review
+                else None
+            ),
             "condition_badges": cond_summary["condition_badges"],
             "vitals_summary": cond_summary["vitals_summary"],
             "arrival_time": arr_dt.isoformat(),

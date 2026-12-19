@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Download, RotateCcw, Upload } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { CardSkeleton, TableSkeleton } from "../components/Skeletons";
+import { ModelTestsPanel } from "../components/workspace/ModelTestsPanel";
 import { useAuth } from "../components/AuthContext";
 import { useToast } from "../components/ToastProvider";
 
@@ -46,7 +47,7 @@ interface AuditPayload {
 }
 
 export const SettingsPage: React.FC = () => {
-  const [tab, setTab] = useState<"rules" | "audit">("rules");
+  const [tab, setTab] = useState<"tests" | "rules" | "audit">("tests");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [rules, setRules] = useState<RulesPayload | null>(null);
   const [audits, setAudits] = useState<AuditPayload | null>(null);
@@ -202,17 +203,28 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      <div role="tablist" className="inline-flex rounded-full bg-[#D5DFE5]/60 p-1">
+      <div role="tablist" className="inline-flex flex-wrap rounded-full bg-[#D5DFE5]/60 p-1 gap-1">
+        <button
+          role="tab"
+          type="button"
+          aria-selected={tab === "tests"}
+          onClick={() => setTab("tests")}
+          className={`rounded-full px-5 py-2 text-xs font-semibold min-h-[38px] ${
+            tab === "tests" ? "bg-[#091C26] text-white" : "text-[#425864] hover:text-[#091C26]"
+          }`}
+        >
+          Model Tests &amp; Code
+        </button>
         <button
           role="tab"
           type="button"
           aria-selected={tab === "rules"}
           onClick={() => setTab("rules")}
           className={`rounded-full px-5 py-2 text-xs font-semibold min-h-[38px] ${
-            tab === "rules" ? "bg-[#091C26] text-white" : "text-[#425864]"
+            tab === "rules" ? "bg-[#091C26] text-white" : "text-[#425864] hover:text-[#091C26]"
           }`}
         >
-          Rules & Data
+          Rules &amp; Data
         </button>
         <button
           role="tab"
@@ -220,14 +232,16 @@ export const SettingsPage: React.FC = () => {
           aria-selected={tab === "audit"}
           onClick={() => setTab("audit")}
           className={`rounded-full px-5 py-2 text-xs font-semibold min-h-[38px] ${
-            tab === "audit" ? "bg-[#091C26] text-white" : "text-[#425864]"
+            tab === "audit" ? "bg-[#091C26] text-white" : "text-[#425864] hover:text-[#091C26]"
           }`}
         >
           Audit Trail
         </button>
       </div>
 
-      {tab === "rules" ? (
+      {tab === "tests" ? (
+        <ModelTestsPanel />
+      ) : tab === "rules" ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 p-4">
