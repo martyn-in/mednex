@@ -73,7 +73,7 @@ export const ConditionBadgeList: React.FC<{
               }`}
             >
               {badgeIcon(b.category, b.severity)}
-              <span>{b.label}</span>
+              <span className="min-w-0 break-words">{b.label}</span>
             </span>
           ))}
           {hiddenCount > 0 && (

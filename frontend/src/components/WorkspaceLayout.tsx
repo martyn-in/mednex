@@ -133,12 +133,15 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
     }
   };
 
+  const isWaitingTvActive =
+    location.pathname === "/workspace/queue" && new URLSearchParams(location.search).get("view") === "tv";
+
   if (!session) {
     return <WorkspaceRoleGate />;
   }
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden relative flex glass-atmosphere-bg text-[#091C26]">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip relative flex glass-atmosphere-bg text-[#091C26]">
       <a href="#workspace-main" className="skip-link">
         Skip to Workspace Content
       </a>
@@ -146,14 +149,18 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
       {/* Atmospheric Refraction Mesh Behind Frosted Glass UI */}
       <div className="fixed inset-0 z-0 pointer-events-none glass-atmosphere-bg" aria-hidden="true" />
 
-      {/* Desktop Collapsible Liquid Glass Sidebar */}
+      {/* Desktop Fixed Full-Height Sidebar */}
       <aside
         aria-label="Workspace navigation"
-        className={`hidden lg:flex flex-col sticky top-0 h-screen overflow-hidden z-30 shrink-0 liquid-glass-solid border-r border-white/80 transition-all duration-200 ${
-          collapsed ? "w-20" : "w-56 xl:w-64"
+        className={`hidden lg:flex flex-col fixed inset-y-0 left-0 h-dvh z-30 bg-white/88 backdrop-blur-2xl border-r border-[#D5DFE5]/85 shadow-[4px_0_24px_-14px_rgba(9,28,38,0.10)] transition-[width] duration-200 ${
+          collapsed ? "w-[76px]" : "w-60 xl:w-64"
         }`}
       >
-        <div className="h-16 px-4 flex items-center justify-between border-b border-white/75">
+        <div
+          className={`relative h-16 shrink-0 flex items-center border-b border-[#D5DFE5]/75 ${
+            collapsed ? "justify-center px-2" : "justify-start px-5"
+          }`}
+        >
           <Link to="/" title="Back to Landing Page" className="flex items-center">
             <MedNexLogo collapsed={collapsed} size="sm" />
           </Link>
@@ -161,54 +168,101 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="h-8 w-8 rounded-full border border-white/85 bg-white/80 flex items-center justify-center text-[#425864] hover:text-[#091C26]"
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="absolute -right-3 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full border border-[#D5DFE5] bg-white shadow-sm flex items-center justify-center text-[#425864] hover:text-[#075E63] hover:border-[#075E63] transition-colors z-40"
           >
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.filter((item) =>
-            session ? item.roles.includes(session.role as "nurse" | "doctor" | "admin") : item.label !== "Admin",
-          ).map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-medium transition-colors min-h-[44px] ${
-                    isActive
-                      ? "bg-[#091C26] text-[#F8FAFC] font-semibold shadow-sm"
-                      : "text-[#425864] hover:text-[#091C26] hover:bg-white/75"
-                  }`
-                }
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </NavLink>
-            );
-          })}
-        </nav>
+        <div className="flex-1 overflow-y-auto px-3 py-4">
+          {!collapsed && (
+            <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-widest text-[#425864]/80">
+              Workspace
+            </p>
+          )}
+          <nav className="space-y-1">
+            {NAV_ITEMS.filter((item) =>
+              session ? item.roles.includes(session.role as "nurse" | "doctor" | "admin") : item.label !== "Admin",
+            ).map((item) => {
+              const Icon = item.icon;
+              const isQueueItem = item.to === "/workspace/queue";
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  title={collapsed ? item.label : undefined}
+                  className={({ isActive }) => {
+                    const effectiveActive = isQueueItem ? isActive && !isWaitingTvActive : isActive;
+                    return `group flex items-center ${
+                      collapsed ? "justify-center px-0" : "gap-3 px-3.5"
+                    } rounded-xl py-2.5 text-[13.5px] transition-all min-h-[42px] ${
+                      effectiveActive
+                        ? "bg-[#091C26] text-[#F8FAFC] font-semibold shadow-sm"
+                        : "text-[#425864] font-medium hover:text-[#091C26] hover:bg-[#EAF6FA]/85"
+                    }`;
+                  }}
+                >
+                  {({ isActive }) => {
+                    const effectiveActive = isQueueItem ? isActive && !isWaitingTvActive : isActive;
+                    return (
+                      <>
+                        <Icon
+                          className={`h-[18px] w-[18px] shrink-0 transition-colors ${
+                            effectiveActive ? "text-[#80DDD5]" : "text-[#425864] group-hover:text-[#075E63]"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                      </>
+                    );
+                  }}
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
 
-        <div className="p-3 border-t border-white/75 space-y-1">
-          <a
-            href="/display"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#091C26] hover:bg-white/75 min-h-[40px]"
+        <div className="shrink-0 p-3 border-t border-[#D5DFE5]/75 space-y-1 bg-[#F8FAFC]/65">
+          <Link
+            to="/workspace/queue?view=tv"
+            title={collapsed ? "Waiting TV" : undefined}
+            className={`group flex items-center ${
+              collapsed ? "justify-center px-0" : "gap-3 px-3.5"
+            } rounded-xl py-2.5 text-xs font-semibold transition-all min-h-[40px] ${
+              isWaitingTvActive
+                ? "bg-[#075E63] text-white shadow-sm"
+                : "text-[#091C26] hover:bg-[#EAF6FA]/90 hover:text-[#075E63]"
+            }`}
           >
-            <Tv className="h-4 w-4 shrink-0 text-[#075E63]" aria-hidden="true" />
-            {!collapsed && <span>Waiting TV</span>}
-          </a>
+            <Tv
+              className={`h-4 w-4 shrink-0 ${isWaitingTvActive ? "text-white" : "text-[#075E63]"}`}
+              aria-hidden="true"
+            />
+            {!collapsed && <span className="truncate">Waiting TV</span>}
+          </Link>
           <Link
             to="/"
-            className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[#075E63] hover:bg-white/75 min-h-[40px]"
+            title={collapsed ? "Hospital Landing" : undefined}
+            className={`flex items-center ${
+              collapsed ? "justify-center px-0" : "gap-3 px-3.5"
+            } rounded-xl py-2.5 text-xs font-semibold text-[#425864] hover:text-[#075E63] hover:bg-white/90 transition-colors min-h-[40px]`}
           >
-            <Home className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {!collapsed && <span>Hospital Landing</span>}
+            <Home className="h-4 w-4 shrink-0 text-[#075E63]" aria-hidden="true" />
+            {!collapsed && <span className="truncate">Hospital Landing</span>}
           </Link>
+          {!collapsed && (
+            <div className="mt-2 px-3.5 py-2 rounded-xl border border-[#D5DFE5]/70 bg-white/80 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#091C26] capitalize truncate">
+                  {session.role === "nurse" ? "Clinician Desk" : `${session.role} Desk`}
+                </p>
+                <p className="text-[10px] text-[#425864]">OPD Triage Active</p>
+              </div>
+              <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+            </div>
+          )}
         </div>
       </aside>
 
@@ -261,21 +315,39 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
               </nav>
             </div>
 
-            <Link
-              to="/"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2 rounded-2xl border border-white/85 bg-white/85 px-4 py-2.5 text-xs font-semibold text-[#091C26]"
-            >
-              <Home className="h-4 w-4 text-[#075E63]" aria-hidden="true" />
-              <span>Hospital Landing</span>
-            </Link>
+            <div className="space-y-1.5 pt-3 border-t border-[#D5DFE5]/75">
+              <Link
+                to="/workspace/queue?view=tv"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold min-h-[40px] ${
+                  isWaitingTvActive
+                    ? "bg-[#075E63] text-white"
+                    : "border border-[#D5DFE5] bg-white/90 text-[#091C26]"
+                }`}
+              >
+                <Tv className={`h-4 w-4 ${isWaitingTvActive ? "text-white" : "text-[#075E63]"}`} aria-hidden="true" />
+                <span>Waiting TV</span>
+              </Link>
+              <Link
+                to="/"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-xl border border-[#D5DFE5] bg-white/90 px-4 py-2.5 text-xs font-semibold text-[#091C26] min-h-[40px]"
+              >
+                <Home className="h-4 w-4 text-[#075E63]" aria-hidden="true" />
+                <span>Hospital Landing</span>
+              </Link>
+            </div>
           </div>
         </div>
       )}
 
       {/* Main Workspace Canvas */}
-      <div className="flex-1 min-w-0 relative z-10 flex flex-col">
-        <header className="sticky top-0 z-20 h-16 liquid-glass-solid border-b border-white/80 px-4 sm:px-6 flex items-center justify-between gap-3">
+      <div
+        className={`flex-1 min-w-0 relative z-10 flex flex-col transition-[padding] duration-200 ${
+          collapsed ? "lg:pl-[76px]" : "lg:pl-60 xl:pl-64"
+        }`}
+      >
+        <header className="sticky top-0 z-20 h-16 shrink-0 bg-white/80 backdrop-blur-2xl border-b border-[#D5DFE5]/80 px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"

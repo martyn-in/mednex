@@ -55,9 +55,11 @@ _SYSTEM_PROMPT = (
     "4. If the image is blurry, too dark, obstructed, or does not clearly show a person, set image_quality to "
     "\"poor\" or \"no_person\" and return an empty observations array [].\n"
     "5. If unsure, omit the sign rather than guessing.\n"
-    "6. Reply ONLY with strict valid JSON in this exact format:\n"
+    "6. Also include a short neutral 'visible_summary' (max 18 words) describing the main visible reason/appearance "
+    "in plain non-diagnostic words if image_quality is 'good' (leave empty string '' if blurry, dark, or no_person).\n"
+    "7. Reply ONLY with strict valid JSON in this exact format:\n"
     '{"observations":[{"sign":"<one allowlisted key>","confidence":0.0,"evidence":"<short visible description>"}],'
-    '"image_quality":"good|poor|no_person"}'
+    '"visible_summary":"<short neutral visible appearance or empty string>","image_quality":"good|poor|no_person"}'
 )
 
 
@@ -69,6 +71,7 @@ class _RawObservation(BaseModel):
 
 class _RawVisionPayload(BaseModel):
     observations: List[_RawObservation] = Field(default_factory=list, max_length=20)
+    visible_summary: str = Field(default="", max_length=260)
     image_quality: Literal["good", "poor", "no_person"] = "poor"
 
 
@@ -311,6 +314,19 @@ async def assess_visual_check(
                 "sanitized": was_redacted,
             })
 
+    complaint_suggestion = ""
+    if parsed.image_quality == "good":
+        if observations:
+            complaint_suggestion = "; ".join(
+                dict.fromkeys(o["evidence"].rstrip(".") for o in observations if o["evidence"])
+            )
+        elif parsed.visible_summary.strip():
+            clean_sum, sum_redacted = sanitize_visual_evidence(parsed.visible_summary, sign_key=None)
+            any_redacted = any_redacted or sum_redacted
+            # Only use sanitized summary when it wasn't reduced to the generic fallback
+            if clean_sum and "clinician confirmation required" not in clean_sum.lower():
+                complaint_suggestion = clean_sum
+
     no_reliable = parsed.image_quality != "good" or len(observations) == 0
     message = (
         "No reliable observation — image was blurry, dark, or did not clearly show a person."
@@ -352,6 +368,7 @@ async def assess_visual_check(
         "no_reliable_observation": no_reliable,
         "message": message,
         "observations": observations,
+        "complaint_suggestion": complaint_suggestion,
         "sanitized": any_redacted,
         "images_retained": False,
         "provider": used_provider,

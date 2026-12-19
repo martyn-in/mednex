@@ -258,6 +258,10 @@ def test_vision_strips_diagnosis_drops_unknown_signs_and_never_persists_images(
     for obs in body["observations"]:
         assert not contains_forbidden_clinical_term(obs["evidence"]), f"Leaked forbidden term: {obs['evidence']}"
 
+    # complaint_suggestion must exist and also contain zero forbidden clinical terms
+    assert body.get("complaint_suggestion"), "Expected auto-fill complaint_suggestion for detected observations"
+    assert not contains_forbidden_clinical_term(body["complaint_suggestion"])
+
     # Verify Groq model comes from config and no patient identity fields exist in outbound payload
     assert captured["json"]["model"] == vision_router.settings.GROQ_VISION_MODEL
     sys_msg = captured["json"]["messages"][0]["content"].lower()

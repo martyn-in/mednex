@@ -26,6 +26,7 @@ interface VisionAssessResponse {
   no_reliable_observation: boolean;
   message: string;
   observations: VisualObservation[];
+  complaint_suggestion?: string;
   sanitized?: boolean;
   images_retained: boolean;
   processing_ms: number;
@@ -78,7 +79,8 @@ async function downscaleImageFileToJpeg(file: File): Promise<Blob> {
 export const VisualCheckSection: React.FC<{
   resetSignal: number;
   onConfirmedChange: (findings: ConfirmedVisualFinding[]) => void;
-}> = ({ resetSignal, onConfirmedChange }) => {
+  onComplaintSuggestion?: (suggestion: string) => void;
+}> = ({ resetSignal, onConfirmedChange, onComplaintSuggestion }) => {
   const [consent, setConsent] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
@@ -182,13 +184,24 @@ export const VisualCheckSection: React.FC<{
         previewUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
         previewUrlsRef.current = [];
         setPreviewUrls([]);
+        if (res.image_quality === "good") {
+          const derived =
+            res.complaint_suggestion?.trim() ||
+            res.observations
+              .map((o) => o.evidence?.trim().replace(/\.$/, "") || o.label)
+              .filter(Boolean)
+              .join("; ");
+          if (derived && onComplaintSuggestion) {
+            onComplaintSuggestion(derived);
+          }
+        }
         if (res.no_reliable_observation) {
           notify("info", "No reliable observation", res.message);
         } else {
           notify(
             "success",
             `${res.observations.length} visual sign(s) detected`,
-            "Review and confirm or dismiss each observation before triage."
+            "Added to Chief Complaint. Review and confirm or dismiss each observation before triage."
           );
         }
       } catch (err) {
@@ -202,7 +215,7 @@ export const VisualCheckSection: React.FC<{
         setAnalyzing(false);
       }
     },
-    [consent, notify]
+    [consent, notify, onComplaintSuggestion]
   );
 
   const openPhotoCamera = async () => {
@@ -430,6 +443,13 @@ export const VisualCheckSection: React.FC<{
             <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
             <span>Visual observations only, not a diagnosis. Confirm before use.</span>
           </div>
+
+          {result.complaint_suggestion && (
+            <div className="rounded-xl border border-[#80DDD5] bg-[#EAF6FA] px-4 py-2.5 text-xs text-[#075E63]">
+              <span className="font-semibold">Auto-entered in Chief Complaint:</span>{" "}
+              <span className="text-[#091C26]">{result.complaint_suggestion}</span>
+            </div>
+          )}
 
           {result.no_reliable_observation ? (
             <div className="rounded-xl border border-[#D5DFE5] bg-[#F8FAFC] px-4 py-3 text-xs text-[#425864]">

@@ -22,6 +22,7 @@ import { PriorityBadge, QueueStatusBadge } from "../PriorityBadge";
 import { TableSkeleton } from "../Skeletons";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../ToastProvider";
+import { WaitingDisplayView } from "./WaitingDisplayView";
 import type { ConditionBadge, DepartmentItem, EscalationAlertItem, QueueItem, VitalsSummary } from "../../types/mednex";
 
 interface QueueResponse {
@@ -63,12 +64,15 @@ interface PatientDrawerPayload {
 
 export const QueuePanel: React.FC<{
   initialDeptFilter: string;
+  initialView?: "queue" | "tv";
+  onViewChange?: (view: "queue" | "tv") => void;
   onInspectAssessment: (patientId: number | null) => void;
   onQueueUpdated: () => void;
-}> = ({ initialDeptFilter, onInspectAssessment, onQueueUpdated }) => {
+}> = ({ initialDeptFilter, initialView = "queue", onViewChange, onInspectAssessment, onQueueUpdated }) => {
   const [data, setData] = useState<QueueResponse | null>(null);
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeView, setActiveView] = useState<"queue" | "tv">(initialView);
 
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState(initialDeptFilter || "All");
@@ -84,6 +88,15 @@ export const QueuePanel: React.FC<{
   useEffect(() => {
     setDeptFilter(initialDeptFilter || "All");
   }, [initialDeptFilter]);
+
+  useEffect(() => {
+    setActiveView(initialView);
+  }, [initialView]);
+
+  const switchView = (next: "queue" | "tv") => {
+    setActiveView(next);
+    onViewChange?.(next);
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -213,47 +226,85 @@ export const QueuePanel: React.FC<{
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">Live Patient Queue</h3>
+          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#091C26]">
+            {activeView === "tv" ? "Waiting Room Token Display" : "Live Patient Queue"}
+          </h3>
           <p className="text-xs sm:text-sm text-[#425864]">
-            Ordered by confirmed clinical priority while keeping chronological fairness within each tier.
+            {activeView === "tv"
+              ? "Live privacy-safe token board with audio callouts inside the same queue workspace."
+              : "Ordered by confirmed clinical priority while keeping chronological fairness within each tier."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={breachedOnly}
-            onClick={() => setBreachedOnly((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold min-h-[42px] transition-colors ${
-              breachedOnly
-                ? "bg-amber-700 text-white border-amber-700"
-                : (data?.breached_count || 0) > 0
-                ? "bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100"
-                : "bg-white text-[#425864] border-[#D5DFE5] hover:border-[#075E63]"
-            }`}
+          <div
+            role="tablist"
+            aria-label="Queue view mode"
+            className="inline-flex items-center rounded-full border border-[#D5DFE5] bg-[#F8FAFC] p-1"
           >
-            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Overdue ({data?.breached_count ?? 0})</span>
-          </button>
-          <a
-            href="/display"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-3.5 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[42px]"
-          >
-            <Tv className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Waiting TV</span>
-          </a>
-          <button
-            type="button"
-            onClick={fetchQueue}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Refresh Queue</span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "queue"}
+              onClick={() => switchView("queue")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors min-h-[34px] ${
+                activeView === "queue"
+                  ? "bg-[#091C26] text-white shadow-xs"
+                  : "text-[#425864] hover:text-[#091C26]"
+              }`}
+            >
+              <span>Queue List</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "tv"}
+              onClick={() => switchView("tv")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors min-h-[34px] ${
+                activeView === "tv"
+                  ? "bg-[#075E63] text-white shadow-xs"
+                  : "text-[#425864] hover:text-[#075E63]"
+              }`}
+            >
+              <Tv className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Waiting TV</span>
+            </button>
+          </div>
+
+          {activeView === "queue" && (
+            <>
+              <button
+                type="button"
+                aria-pressed={breachedOnly}
+                onClick={() => setBreachedOnly((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold min-h-[42px] transition-colors ${
+                  breachedOnly
+                    ? "bg-amber-700 text-white border-amber-700"
+                    : (data?.breached_count || 0) > 0
+                    ? "bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100"
+                    : "bg-white text-[#425864] border-[#D5DFE5] hover:border-[#075E63]"
+                }`}
+              >
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Overdue ({data?.breached_count ?? 0})</span>
+              </button>
+              <button
+                type="button"
+                onClick={fetchQueue}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[42px]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Refresh Queue</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {activeView === "tv" ? (
+        <WaitingDisplayView embedded />
+      ) : (
+        <>
 
       {data && data.unacknowledged_alerts.length > 0 && (
         <div role="alert" className="rounded-2xl border border-red-300 bg-red-50/95 p-4 space-y-2.5">
@@ -546,6 +597,8 @@ export const QueuePanel: React.FC<{
               </article>
             ))}
           </div>
+        </>
+      )}
         </>
       )}
 

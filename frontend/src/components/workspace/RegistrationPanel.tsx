@@ -86,9 +86,26 @@ export const RegistrationPanel: React.FC<{
   const [inlineWarnings, setInlineWarnings] = useState<string[]>([]);
   const [confirmedVisuals, setConfirmedVisuals] = useState<ConfirmedVisualFinding[]>([]);
   const [visualResetSignal, setVisualResetSignal] = useState(0);
+  const [photoComplaintFilled, setPhotoComplaintFilled] = useState(false);
 
   const handleConfirmedVisualsChange = useCallback((findings: ConfirmedVisualFinding[]) => {
     setConfirmedVisuals(findings);
+  }, []);
+
+  const handlePhotoComplaintSuggestion = useCallback((suggestion: string) => {
+    const cleaned = suggestion.trim();
+    if (!cleaned) return;
+    setForm((prev) => {
+      const existing = prev.chief_complaint.trim();
+      if (!existing) {
+        return { ...prev, chief_complaint: cleaned };
+      }
+      if (existing.toLowerCase().includes(cleaned.toLowerCase())) {
+        return prev;
+      }
+      return { ...prev, chief_complaint: `${existing} — ${cleaned}` };
+    });
+    setPhotoComplaintFilled(true);
   }, []);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -360,6 +377,7 @@ export const RegistrationPanel: React.FC<{
       );
       setForm(EMPTY_FORM);
       setConfirmedVisuals([]);
+      setPhotoComplaintFilled(false);
       setVisualResetSignal((n) => n + 1);
       onRegistered(res.patient.id, fullPayload);
     } catch (err) {
@@ -408,6 +426,7 @@ export const RegistrationPanel: React.FC<{
             onClick={() => {
               setForm(EMPTY_FORM);
               setConfirmedVisuals([]);
+              setPhotoComplaintFilled(false);
               setVisualResetSignal((n) => n + 1);
             }}
             className="rounded-full border border-[#D5DFE5] bg-white/85 px-4 py-2 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[38px]"
@@ -639,11 +658,19 @@ export const RegistrationPanel: React.FC<{
               id="ws-pt-complaint"
               rows={3}
               required
-              placeholder="Patient can speak using the Voice Input button or type presenting symptoms..."
+              placeholder="Patient can speak using the Voice Input button, take a photo below, or type presenting symptoms..."
               value={form.chief_complaint}
-              onChange={(e) => setForm({ ...form, chief_complaint: e.target.value })}
+              onChange={(e) => {
+                setForm({ ...form, chief_complaint: e.target.value });
+                if (!e.target.value.trim()) setPhotoComplaintFilled(false);
+              }}
               className="w-full rounded-xl border border-[#D5DFE5] bg-white/90 px-3.5 py-2.5 text-sm"
             />
+            {photoComplaintFilled && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[#EAF6FA] border border-[#80DDD5] px-2.5 py-0.5 text-[11px] font-semibold text-[#075E63]">
+                <span>Auto-filled from Visual Check photo — review or edit anytime</span>
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -798,7 +825,11 @@ export const RegistrationPanel: React.FC<{
           </div>
         </fieldset>
 
-        <VisualCheckSection resetSignal={visualResetSignal} onConfirmedChange={handleConfirmedVisualsChange} />
+        <VisualCheckSection
+          resetSignal={visualResetSignal}
+          onConfirmedChange={handleConfirmedVisualsChange}
+          onComplaintSuggestion={handlePhotoComplaintSuggestion}
+        />
 
         <div className="flex justify-end">
           <button
