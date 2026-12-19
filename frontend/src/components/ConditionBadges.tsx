@@ -84,7 +84,9 @@ export const ConditionBadgeList: React.FC<{
         </div>
       )}
       {vitalBits.length > 0 && (
-        <p className="text-[11px] text-[#425864] tabular-nums">{vitalBits.join(" · ")}</p>
+        <p className="text-[11px] text-[#425864] tabular-nums break-words leading-snug">
+          {vitalBits.join(" · ")}
+        </p>
       )}
     </div>
   );

@@ -228,16 +228,16 @@ export const QueuePanel: React.FC<{
       )}
 
       {/* Search & Filters */}
-      <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="relative">
+      <div className="rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+        <div className="relative lg:col-span-3 min-w-0">
           <Search className="h-4 w-4 text-[#425864] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="search"
             aria-label="Search patients by ID, name, token, or complaint"
-            placeholder="Search patient, token, complaint..."
+            placeholder="Search patient, token..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-xl border border-[#D5DFE5] bg-[#F8FAFC] pl-9 pr-3 py-2 text-xs sm:text-sm min-h-[42px]"
+            className="w-full min-w-0 rounded-xl border border-[#D5DFE5] bg-[#F8FAFC] pl-9 pr-3 py-2 text-xs sm:text-sm min-h-[42px]"
           />
         </div>
 
@@ -245,7 +245,7 @@ export const QueuePanel: React.FC<{
           aria-label="Filter by department"
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
-          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+          className="lg:col-span-3 min-w-0 w-full rounded-xl border border-[#D5DFE5] bg-white px-2.5 py-2 text-xs sm:text-sm min-h-[42px]"
         >
           <option value="All">All Departments</option>
           {departments.map((d) => (
@@ -259,7 +259,7 @@ export const QueuePanel: React.FC<{
           aria-label="Filter by priority"
           value={prioFilter}
           onChange={(e) => setPrioFilter(e.target.value)}
-          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+          className="lg:col-span-2 min-w-0 w-full rounded-xl border border-[#D5DFE5] bg-white px-2.5 py-2 text-xs sm:text-sm min-h-[42px]"
         >
           <option value="All">All Priorities</option>
           <option value="1">P1 · Critical</option>
@@ -273,9 +273,9 @@ export const QueuePanel: React.FC<{
           aria-label="Filter by queue status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+          className="lg:col-span-2 min-w-0 w-full rounded-xl border border-[#D5DFE5] bg-white px-2.5 py-2 text-xs sm:text-sm min-h-[42px]"
         >
-          <option value="All">All Active Statuses</option>
+          <option value="All">Active Statuses</option>
           <option value="awaiting_review">Awaiting Review</option>
           <option value="waiting">Waiting OPD</option>
           <option value="under_consultation">In Consultation</option>
@@ -286,11 +286,11 @@ export const QueuePanel: React.FC<{
           aria-label="Sort queue"
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-          className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
+          className="lg:col-span-2 min-w-0 w-full rounded-xl border border-[#D5DFE5] bg-white px-2.5 py-2 text-xs sm:text-sm min-h-[42px]"
         >
-          <option value="default">Sort: Priority First (P1 → P5)</option>
-          <option value="wait_desc">Sort: Longest Wait (Critical First)</option>
-          <option value="arrival_desc">Sort: Newest Arrival (Critical First)</option>
+          <option value="default">Priority First</option>
+          <option value="wait_desc">Longest Wait (P1+)</option>
+          <option value="arrival_desc">Newest Arrival (P1+)</option>
         </select>
       </div>
 
@@ -302,17 +302,17 @@ export const QueuePanel: React.FC<{
         </div>
       ) : (
         <>
-          {/* Desktop Readable Glass Table */}
-          <div className="hidden md:block rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          {/* Desktop Fixed-Layout Glass Table (Zero Horizontal Scroll) */}
+          <div className="hidden lg:block rounded-2xl border border-white/85 bg-white/68 backdrop-blur-xl shadow-xs overflow-hidden">
+            <table className="w-full table-fixed text-left text-sm">
               <thead className="bg-[#F8FAFC] text-xs font-semibold text-[#425864] border-b border-[#D5DFE5]">
                 <tr>
-                  <th className="px-4 py-3.5">Patient / Token</th>
-                  <th className="px-4 py-3.5">Arrival / Wait</th>
-                  <th className="px-4 py-3.5">Priority</th>
-                  <th className="px-4 py-3.5">Department</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5 text-right">Actions</th>
+                  <th className="w-[29%] px-3.5 py-3">Patient / Token</th>
+                  <th className="w-[10%] px-2.5 py-3">Wait</th>
+                  <th className="w-[20%] px-2.5 py-3">Priority</th>
+                  <th className="w-[15%] px-2.5 py-3">Department</th>
+                  <th className="w-[13%] px-2.5 py-3">Status</th>
+                  <th className="w-[13%] px-3 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D5DFE5]">
@@ -326,11 +326,13 @@ export const QueuePanel: React.FC<{
                         urgent ? "bg-red-50/40" : ""
                       }`}
                     >
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-start gap-2">
+                      <td className="px-3.5 py-3.5 align-top break-words">
+                        <div className="flex items-start gap-2 min-w-0">
                           {urgent && <ShieldAlert className="h-4 w-4 text-red-700 shrink-0 mt-0.5" aria-hidden="true" />}
-                          <div>
-                            <p className="font-semibold text-[#091C26]">{item.display_name}</p>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#091C26] truncate" title={item.display_name}>
+                              {item.display_name}
+                            </p>
                             <p className="text-xs text-[#425864] tabular-nums">
                               {item.token_number} · {item.patient_code}
                             </p>
@@ -342,32 +344,34 @@ export const QueuePanel: React.FC<{
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 text-xs tabular-nums">
+                      <td className="px-2.5 py-3.5 align-top text-xs tabular-nums whitespace-nowrap">
                         <p className="font-semibold text-[#091C26]">{formatWaitDuration(item.waiting_minutes)}</p>
                         <p className="text-[#425864]">
                           {new Date(item.arrival_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </p>
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-3.5 align-top">
                         <PriorityBadge
                           level={item.confirmed_priority ?? item.preliminary_priority}
                           isPreliminary={item.confirmed_priority === null}
                           abstained={item.abstained && item.confirmed_priority === null}
                         />
                       </td>
-                      <td className="px-4 py-3.5 text-xs font-semibold text-[#091C26]">{item.effective_department}</td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-2.5 py-3.5 align-top text-xs font-semibold text-[#091C26] break-words">
+                        {item.effective_department}
+                      </td>
+                      <td className="px-2.5 py-3.5 align-top">
                         <QueueStatusBadge status={item.status} />
                       </td>
-                      <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
+                      <td className="px-3 py-3.5 align-top" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {!isAdmin && (
                             <button
                               type="button"
                               onClick={() => onInspectAssessment(item.patient_id)}
-                              className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63]"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63] whitespace-nowrap"
                             >
-                              <Stethoscope className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                              <Stethoscope className="h-3.5 w-3.5 text-[#075E63] shrink-0" aria-hidden="true" />
                               <span>Assess</span>
                             </button>
                           )}
@@ -376,9 +380,9 @@ export const QueuePanel: React.FC<{
                             <button
                               type="button"
                               onClick={() => handleStatusChange(item.id, "under_consultation")}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-2.5 py-1.5 text-xs font-semibold hover:bg-[#075E63] whitespace-nowrap"
                             >
-                              <Play className="h-3 w-3" aria-hidden="true" />
+                              <Play className="h-3 w-3 shrink-0" aria-hidden="true" />
                               <span>{item.status === "referred_emergency" ? "Urgent Consult" : "Consult"}</span>
                             </button>
                           )}
@@ -386,9 +390,9 @@ export const QueuePanel: React.FC<{
                             <button
                               type="button"
                               onClick={() => handleStatusChange(item.id, "completed")}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#075E63] text-white px-3 py-1.5 text-xs font-semibold hover:bg-[#091C26]"
+                              className="inline-flex items-center gap-1 rounded-full bg-[#075E63] text-white px-2.5 py-1.5 text-xs font-semibold hover:bg-[#091C26] whitespace-nowrap"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                               <span>Complete</span>
                             </button>
                           )}
@@ -401,8 +405,8 @@ export const QueuePanel: React.FC<{
             </table>
           </div>
 
-          {/* Mobile Responsive Cards */}
-          <div className="md:hidden space-y-3">
+          {/* Mobile & Tablet Responsive Cards (No Horizontal Scroll) */}
+          <div className="lg:hidden space-y-3">
             {sortedItems.map((item) => (
               <article
                 key={item.id}

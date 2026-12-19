@@ -8,9 +8,16 @@ export const PriorityBadge: React.FC<{
 }> = ({ level, isPreliminary = false, abstained = false }) => {
   if (abstained || level === null || level === undefined) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-950">
+      <span
+        title="Abstained — Review Required"
+        aria-label="Abstained — Review Required"
+        className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-300 px-2.5 py-1 text-[11px] font-semibold text-amber-950 leading-tight max-w-full"
+      >
         <AlertTriangle className="h-3.5 w-3.5 text-amber-700 shrink-0" aria-hidden="true" />
-        <span>Abstained — Review Required</span>
+        <span className="flex flex-col">
+          <span>Abstained</span>
+          <span className="text-[10px] font-medium opacity-80">Review Required</span>
+        </span>
       </span>
     );
   }
@@ -45,10 +52,12 @@ export const PriorityBadge: React.FC<{
 
   const cfg = styles[level] ?? styles[4];
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${cfg.cls}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-tight max-w-full ${cfg.cls}`}>
       {cfg.icon}
-      <span>{cfg.label}</span>
-      {isPreliminary && <span className="text-[11px] font-medium opacity-80">(Preliminary)</span>}
+      <span className="flex flex-col">
+        <span className="whitespace-nowrap">{cfg.label}</span>
+        {isPreliminary && <span className="text-[10px] font-medium opacity-80">(Preliminary)</span>}
+      </span>
     </span>
   );
 };
@@ -87,9 +96,9 @@ export const QueueStatusBadge: React.FC<{ status: string }> = ({ status }) => {
     icon: null,
   };
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${cfg.cls}`}>
-      {cfg.icon}
-      <span>{cfg.label}</span>
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-tight max-w-full ${cfg.cls}`}>
+      {cfg.icon && <span className="shrink-0">{cfg.icon}</span>}
+      <span className="whitespace-normal">{cfg.label}</span>
     </span>
   );
 };

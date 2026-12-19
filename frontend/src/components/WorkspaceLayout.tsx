@@ -137,7 +137,7 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
   }
 
   return (
-    <div className="min-h-screen relative flex glass-atmosphere-bg text-[#091C26]">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden relative flex glass-atmosphere-bg text-[#091C26]">
       <a href="#workspace-main" className="skip-link">
         Skip to Workspace Content
       </a>
@@ -148,8 +148,8 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
       {/* Desktop Collapsible Liquid Glass Sidebar */}
       <aside
         aria-label="Workspace navigation"
-        className={`hidden lg:flex flex-col sticky top-0 h-screen z-30 liquid-glass-solid border-r border-white/80 transition-all duration-200 ${
-          collapsed ? "w-20" : "w-64"
+        className={`hidden lg:flex flex-col sticky top-0 h-screen z-30 shrink-0 liquid-glass-solid border-r border-white/80 transition-all duration-200 ${
+          collapsed ? "w-20" : "w-56 xl:w-64"
         }`}
       >
         <div className="h-16 px-4 flex items-center justify-between border-b border-white/75">
@@ -405,7 +405,7 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
           </div>
         </header>
 
-        <main id="workspace-main" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main id="workspace-main" className="flex-1 p-4 sm:p-5 lg:p-6 max-w-[1440px] w-full mx-auto overflow-x-hidden">
           <WorkspaceRouteBoundary key={location.pathname}>{children ?? <Outlet />}</WorkspaceRouteBoundary>
         </main>
       </div>

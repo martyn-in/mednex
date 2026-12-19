@@ -8,7 +8,7 @@ export const QueuePage: React.FC = () => {
   const deptParam = searchParams.get("department") || "All";
 
   return (
-    <div className="liquid-glass-solid rounded-[28px] p-5 sm:p-8">
+    <div className="liquid-glass-solid rounded-[28px] p-4 sm:p-6 w-full max-w-full overflow-hidden">
       <QueuePanel
         initialDeptFilter={deptParam}
         onInspectAssessment={(pid) =>
