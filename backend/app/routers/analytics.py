@@ -78,16 +78,18 @@ def get_dashboard(
         wait_durations.append(max(0.0, (end_ref - arr).total_seconds() / 60.0))
     avg_wait = round(sum(wait_durations) / len(wait_durations), 1) if wait_durations else 0.0
 
-    # Department distribution
+    active_q = [q for q in queues if q.status != "completed"]
+
+    # Department distribution (active queue only — completed consultations removed from queue)
     dept_counts: Dict[str, int] = {d.name: 0 for d in departments}
-    for q in queues:
+    for q in active_q:
         dname = q.confirmed_department or q.recommended_department
         dept_counts[dname] = dept_counts.get(dname, 0) + 1
     dept_dist = [{"department": k, "count": v} for k, v in dept_counts.items()]
 
-    # Priority distribution across P1..P5 + Unconfirmed/Abstained
+    # Priority distribution across active P1..P5 + Unconfirmed/Abstained
     prio_counts: Dict[str, int] = {"P1": 0, "P2": 0, "P3": 0, "P4": 0, "P5": 0, "Pending Review": 0}
-    for q in queues:
+    for q in active_q:
         eff = q.confirmed_priority if q.confirmed_priority is not None else q.preliminary_priority
         if eff is None:
             prio_counts["Pending Review"] += 1
@@ -99,7 +101,6 @@ def get_dashboard(
     # Live queue preview (top 8 active items, strictly ordered by clinical priority P1 -> P5)
     patient_by_id = {p.id: p for p in db.query(Patient).all()}
     intake_by_id = {r.id: r for r in db.query(PatientIntakeRecord).all()}
-    active_q = [q for q in queues if q.status != "completed"]
     active_q.sort(
         key=lambda q: priority_sort_tuple(
             status=q.status,

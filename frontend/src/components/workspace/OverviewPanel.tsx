@@ -58,6 +58,7 @@ export const OverviewPanel: React.FC<{
 }> = ({ data, loading, refreshing, onRefresh, onInspectPatient, onOpenQueue, onNewPatient }) => {
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
+  const isAdmin = session?.role === "admin";
 
   const handleAck = async (id: number) => {
     if (!session) {
@@ -99,13 +100,15 @@ export const OverviewPanel: React.FC<{
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onNewPatient}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[40px]"
-          >
-            <span>+ New Patient</span>
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={onNewPatient}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[40px]"
+            >
+              <span>+ New Patient</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefresh}
@@ -138,13 +141,15 @@ export const OverviewPanel: React.FC<{
                   <span>{n.message}</span>
                 </p>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onInspectPatient(n.patient_id)}
-                    className="rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[34px]"
-                  >
-                    Inspect
-                  </button>
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onInspectPatient(n.patient_id)}
+                      className="rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63] min-h-[34px]"
+                    >
+                      Inspect
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleAck(n.id)}
@@ -219,14 +224,16 @@ export const OverviewPanel: React.FC<{
           {data.live_queue_preview.length === 0 ? (
             <div className="p-8 text-center space-y-3">
               <p className="text-sm text-[#425864]">No active patients currently in queue.</p>
-              <button
-                type="button"
-                onClick={onNewPatient}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-5 py-2 text-xs font-semibold hover:bg-[#075E63]"
-              >
-                <span>Register First Patient</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              {!isAdmin && (
+                <button
+                  type="button"
+                  onClick={onNewPatient}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-5 py-2 text-xs font-semibold hover:bg-[#075E63]"
+                >
+                  <span>Register First Patient</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

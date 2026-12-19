@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
+import { useAuth } from "../components/AuthContext";
 import { OverviewPanel, type DashboardResponse } from "../components/workspace/OverviewPanel";
 
 const HospitalInteriorCanvas = lazy(() =>
@@ -16,6 +17,7 @@ export const DashboardPage: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
 
   const navigate = useNavigate();
+  const { session } = useAuth();
 
   const fetchOverview = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -73,9 +75,13 @@ export const DashboardPage: React.FC = () => {
           loading={loading}
           refreshing={refreshing}
           onRefresh={() => fetchOverview(true)}
-          onInspectPatient={(pid) =>
-            navigate(pid !== null && !Number.isNaN(Number(pid)) ? `/workspace/triage/${pid}` : "/workspace/triage")
-          }
+          onInspectPatient={(pid) => {
+            if (session?.role === "admin") {
+              navigate("/workspace/queue");
+              return;
+            }
+            navigate(pid !== null && !Number.isNaN(Number(pid)) ? `/workspace/triage/${pid}` : "/workspace/triage");
+          }}
           onOpenQueue={(dept) =>
             navigate(dept ? `/workspace/queue?department=${encodeURIComponent(dept)}` : "/workspace/queue")
           }

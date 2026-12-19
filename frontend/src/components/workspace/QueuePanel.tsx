@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
-import { formatWaitDuration } from "../../lib/priority";
+import { formatWaitDuration, getQueueUrgencyRank } from "../../lib/priority";
 import { ConditionBadgeList } from "../ConditionBadges";
 import { PriorityBadge, QueueStatusBadge } from "../PriorityBadge";
 import { TableSkeleton } from "../Skeletons";
@@ -111,14 +111,23 @@ export const QueuePanel: React.FC<{
     fetchQueue();
   }, [fetchQueue]);
 
+  const isAdmin = session?.role === "admin";
+
   const sortedItems = useMemo(() => {
     if (!data) return [];
     const copy = [...data.items];
-    if (sortBy === "wait_desc") {
-      copy.sort((a, b) => b.waiting_minutes - a.waiting_minutes);
-    } else if (sortBy === "arrival_desc") {
-      copy.sort((a, b) => new Date(b.arrival_time).getTime() - new Date(a.arrival_time).getTime());
-    }
+    // Always keep emergency/critical/immediate-review patients first regardless of selected secondary sort
+    copy.sort((a, b) => {
+      const rankDiff = getQueueUrgencyRank(a) - getQueueUrgencyRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      if (sortBy === "wait_desc") {
+        return b.waiting_minutes - a.waiting_minutes;
+      }
+      if (sortBy === "arrival_desc") {
+        return new Date(b.arrival_time).getTime() - new Date(a.arrival_time).getTime();
+      }
+      return new Date(a.arrival_time).getTime() - new Date(b.arrival_time).getTime();
+    });
     return copy;
   }, [data, sortBy]);
 
@@ -130,7 +139,10 @@ export const QueuePanel: React.FC<{
     }
     try {
       await api.patch(`/api/queue/${queueId}/status`, { status });
-      notify("success", "Patient status updated");
+      notify(
+        "success",
+        status === "completed" ? "Consultation completed — removed from queue" : "Patient status updated"
+      );
       await fetchQueue();
       onQueueUpdated();
     } catch (err) {
@@ -263,11 +275,10 @@ export const QueuePanel: React.FC<{
           onChange={(e) => setStatusFilter(e.target.value)}
           className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
         >
-          <option value="All">All Statuses</option>
+          <option value="All">All Active Statuses</option>
           <option value="awaiting_review">Awaiting Review</option>
           <option value="waiting">Waiting OPD</option>
           <option value="under_consultation">In Consultation</option>
-          <option value="completed">Completed</option>
           <option value="referred_emergency">Immediate Referral</option>
         </select>
 
@@ -278,8 +289,8 @@ export const QueuePanel: React.FC<{
           className="rounded-xl border border-[#D5DFE5] bg-white px-3 py-2 text-xs sm:text-sm min-h-[42px]"
         >
           <option value="default">Sort: Priority First (P1 → P5)</option>
-          <option value="wait_desc">Sort: Longest Wait</option>
-          <option value="arrival_desc">Sort: Newest Arrival</option>
+          <option value="wait_desc">Sort: Longest Wait (Critical First)</option>
+          <option value="arrival_desc">Sort: Newest Arrival (Critical First)</option>
         </select>
       </div>
 
@@ -350,14 +361,16 @@ export const QueuePanel: React.FC<{
                       </td>
                       <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onInspectAssessment(item.patient_id)}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63]"
-                          >
-                            <Stethoscope className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-                            <span>Assess</span>
-                          </button>
+                          {!isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => onInspectAssessment(item.patient_id)}
+                              className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white px-3 py-1.5 text-xs font-semibold text-[#091C26] hover:border-[#075E63]"
+                            >
+                              <Stethoscope className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                              <span>Assess</span>
+                            </button>
+                          )}
 
                           {(item.status === "waiting" || item.status === "referred_emergency") && (
                             <button
@@ -419,13 +432,15 @@ export const QueuePanel: React.FC<{
                   <QueueStatusBadge status={item.status} />
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => onInspectAssessment(item.patient_id)}
-                    className="flex-1 rounded-full border border-[#D5DFE5] bg-white py-2 text-xs font-semibold text-[#091C26] min-h-[42px]"
-                  >
-                    Assess
-                  </button>
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onInspectAssessment(item.patient_id)}
+                      className="flex-1 rounded-full border border-[#D5DFE5] bg-white py-2 text-xs font-semibold text-[#091C26] min-h-[42px]"
+                    >
+                      Assess
+                    </button>
+                  )}
                   {(item.status === "waiting" || item.status === "referred_emergency") && (
                     <button
                       type="button"

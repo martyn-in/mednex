@@ -404,3 +404,122 @@ def test_voice_transcribe_endpoint_with_domain_normalization(client: TestClient,
         json={"rule_set_version": "bad", "escalation_rules": [{"wrong_key": 1}]},
     )
     assert bad_rule.status_code == 422
+
+
+def test_admin_blocked_from_register_and_assess_and_completed_removed_from_queue(client: TestClient):
+    nurse_hdr = _login(client, "nurse", os.environ["MEDNEX_NURSE_PASSWORD"])
+    admin_hdr = _login(client, "admin", os.environ["MEDNEX_ADMIN_PASSWORD"])
+
+    # Admin MUST NOT be able to register patients
+    adm_reg = client.post(
+        "/api/patients",
+        headers=admin_hdr,
+        json={
+            "display_name": "Blocked Admin Patient",
+            "age": 30,
+            "sex": "male",
+            "chief_complaint": "Mild cough",
+        },
+    )
+    assert adm_reg.status_code == 403
+
+    # Admin MUST NOT be able to execute triage assessments
+    adm_tri = client.post(
+        "/api/triage",
+        headers=admin_hdr,
+        json={"chief_complaint": "Mild cough", "persist": False},
+    )
+    assert adm_tri.status_code == 403
+
+    # Clinician registers a patient -> Admin MUST NOT be able to review/assess it
+    reg = client.post(
+        "/api/patients",
+        headers=nurse_hdr,
+        json={
+            "display_name": "Queue Complete Test Patient",
+            "age": 40,
+            "sex": "female",
+            "chief_complaint": "Mild ankle pain for 1 day",
+            "systolic_bp": 120,
+            "diastolic_bp": 80,
+            "pulse_rate": 78,
+            "temperature": 36.8,
+            "temperature_unit": "C",
+            "spo2": 99,
+        },
+    )
+    assert reg.status_code == 201
+    body = reg.json()
+    aid = body["assessment"]["id"]
+    qid = body["queue_entry"]["id"]
+    dept = body["assessment"]["recommended_department"]
+
+    adm_rev = client.post(
+        f"/api/triage/{aid}/review",
+        headers=admin_hdr,
+        json={
+            "action": "confirmed",
+            "confirmed_triage_level": 4,
+            "confirmed_department": dept,
+        },
+    )
+    assert adm_rev.status_code == 403
+
+    # Admin still has read-only access to queue & patients list
+    assert client.get("/api/queue", headers=admin_hdr).status_code == 200
+    assert client.get("/api/patients", headers=admin_hdr).status_code == 200
+
+    # Clinician confirms, starts consultation, and completes -> patient leaves active queue
+    assert (
+        client.post(
+            f"/api/triage/{aid}/review",
+            headers=nurse_hdr,
+            json={"action": "confirmed", "confirmed_triage_level": 4, "confirmed_department": dept},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(f"/api/queue/{qid}/status", headers=nurse_hdr, json={"status": "under_consultation"}).status_code
+        == 200
+    )
+    assert (
+        client.patch(f"/api/queue/{qid}/status", headers=nurse_hdr, json={"status": "completed"}).status_code
+        == 200
+    )
+
+    active_ids = [it["id"] for it in client.get("/api/queue", headers=nurse_hdr).json()["items"]]
+    assert qid not in active_ids
+
+    dept_ids = [
+        it["id"] for it in client.get(f"/api/queue?department={dept}", headers=nurse_hdr).json()["items"]
+    ]
+    assert qid not in dept_ids
+
+    # Archive lookup explicitly requesting status=completed still retains record
+    completed_ids = [
+        it["id"] for it in client.get("/api/queue?status=completed", headers=nurse_hdr).json()["items"]
+    ]
+    assert qid in completed_ids
+
+    # Register a brand-new P1 critical patient after older P4/P5 patients -> must appear first in queue
+    crit = client.post(
+        "/api/patients",
+        headers=nurse_hdr,
+        json={
+            "display_name": "Late Critical Arrival",
+            "age": 62,
+            "sex": "male",
+            "chief_complaint": "Crushing chest pain and gasping for breath",
+            "systolic_bp": 74,
+            "diastolic_bp": 48,
+            "pulse_rate": 138,
+            "temperature": 37.0,
+            "temperature_unit": "C",
+            "spo2": 82,
+        },
+    )
+    assert crit.status_code == 201
+    crit_qid = crit.json()["queue_entry"]["id"]
+    q_items = client.get("/api/queue", headers=nurse_hdr).json()["items"]
+    assert q_items[0]["id"] == crit_qid or (q_items[0]["confirmed_priority"] or q_items[0]["preliminary_priority"] or 0) <= 1
+

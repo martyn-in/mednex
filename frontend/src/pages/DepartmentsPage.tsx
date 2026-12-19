@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight, Clock, Plus, Settings2, Stethoscope, Users } from "lucide-react";
 import { api, ApiError } from "../lib/api";
@@ -44,6 +44,22 @@ export const DepartmentsPage: React.FC = () => {
   const { session, setAuthModalOpen } = useAuth();
   const { notify } = useToast();
   const navigate = useNavigate();
+  const isAdmin = session?.role === "admin";
+  const staffingFormRef = useRef<HTMLFormElement | null>(null);
+  const doctorsInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!editingDept) return;
+    const raf = requestAnimationFrame(() => {
+      if (staffingFormRef.current) {
+        staffingFormRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      doctorsInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editingDept]);
 
   const loadDepts = useCallback(async () => {
     try {
@@ -157,6 +173,61 @@ export const DepartmentsPage: React.FC = () => {
         </button>
       </div>
 
+      {editingDept && (
+        <form
+          ref={staffingFormRef}
+          onSubmit={saveConfig}
+          className="scroll-mt-24 liquid-glass-solid rounded-2xl p-4 sm:p-5 border border-[#075E63]/35 shadow-md flex flex-wrap items-end gap-4"
+        >
+          <div className="mr-auto">
+            <p className="text-xs font-semibold text-[#075E63]">Adjust Staffing</p>
+            <p className="text-sm font-bold text-[#091C26]">{editingDept.name}</p>
+          </div>
+          <div>
+            <label htmlFor="edit-d-docs" className="block text-xs font-semibold text-[#091C26] mb-1">
+              Active Doctors
+            </label>
+            <input
+              ref={doctorsInputRef}
+              id="edit-d-docs"
+              type="number"
+              min={1}
+              max={40}
+              value={editDoctors}
+              onChange={(e) => setEditDoctors(Number(e.target.value))}
+              className="w-24 rounded-xl border border-[#D5DFE5] bg-white/90 px-3 py-2 text-sm min-h-[42px]"
+            />
+          </div>
+          <div>
+            <label htmlFor="edit-d-min" className="block text-xs font-semibold text-[#091C26] mb-1">
+              Mean Consult (m)
+            </label>
+            <input
+              id="edit-d-min"
+              type="number"
+              min={3}
+              max={90}
+              value={editConsultMin}
+              onChange={(e) => setEditConsultMin(Number(e.target.value))}
+              className="w-28 rounded-xl border border-[#D5DFE5] bg-white/90 px-3 py-2 text-sm min-h-[42px]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-full bg-[#075E63] text-white px-5 py-2 text-xs font-semibold min-h-[42px]"
+          >
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingDept(null)}
+            className="rounded-full border border-[#D5DFE5] bg-white/90 px-4 py-2 text-xs font-semibold min-h-[42px]"
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+
       {/* Category Type Selector Pills */}
       <div role="tablist" aria-label="Filter departments by clinical type" className="flex flex-wrap gap-2">
         {CATEGORIES.map((cat) => {
@@ -256,56 +327,6 @@ export const DepartmentsPage: React.FC = () => {
         </form>
       )}
 
-      {editingDept && (
-        <form onSubmit={saveConfig} className="liquid-glass-solid rounded-2xl p-4 flex flex-wrap items-end gap-4">
-          <div className="mr-auto">
-            <p className="text-xs font-semibold text-[#075E63]">Adjust Staffing</p>
-            <p className="text-sm font-bold text-[#091C26]">{editingDept.name}</p>
-          </div>
-          <div>
-            <label htmlFor="edit-d-docs" className="block text-xs font-semibold text-[#091C26] mb-1">
-              Active Doctors
-            </label>
-            <input
-              id="edit-d-docs"
-              type="number"
-              min={1}
-              max={40}
-              value={editDoctors}
-              onChange={(e) => setEditDoctors(Number(e.target.value))}
-              className="w-24 rounded-xl border border-[#D5DFE5] bg-white/90 px-3 py-2 text-sm min-h-[42px]"
-            />
-          </div>
-          <div>
-            <label htmlFor="edit-d-min" className="block text-xs font-semibold text-[#091C26] mb-1">
-              Mean Consult (m)
-            </label>
-            <input
-              id="edit-d-min"
-              type="number"
-              min={3}
-              max={90}
-              value={editConsultMin}
-              onChange={(e) => setEditConsultMin(Number(e.target.value))}
-              className="w-28 rounded-xl border border-[#D5DFE5] bg-white/90 px-3 py-2 text-sm min-h-[42px]"
-            />
-          </div>
-          <button
-            type="submit"
-            className="rounded-full bg-[#075E63] text-white px-5 py-2 text-xs font-semibold min-h-[42px]"
-          >
-            Save
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditingDept(null)}
-            className="rounded-full border border-[#D5DFE5] bg-white/90 px-4 py-2 text-xs font-semibold min-h-[42px]"
-          >
-            Cancel
-          </button>
-        </form>
-      )}
-
       {/* Specialty-Typed Glass Department Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {filteredDepartments.map((dept) => {
@@ -366,9 +387,11 @@ export const DepartmentsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      handleSelectDept(dept);
                       setEditingDept(dept);
                       setEditDoctors(dept.active_doctors);
                       setEditConsultMin(dept.avg_consult_minutes);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
                     }}
                     className="inline-flex items-center gap-1 rounded-full border border-[#D5DFE5] bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#425864] hover:text-[#091C26]"
                   >
@@ -447,20 +470,24 @@ export const DepartmentsPage: React.FC = () => {
                         {formatWaitDuration(item.waiting_minutes)}
                       </td>
                       <td className="py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate(
-                              item.patient_id !== null && !Number.isNaN(Number(item.patient_id))
-                                ? `/workspace/triage/${item.patient_id}`
-                                : "/workspace/triage",
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
-                        >
-                          <Stethoscope className="h-3 w-3" aria-hidden="true" />
-                          <span>Assess</span>
-                        </button>
+                        {isAdmin ? (
+                          <span className="text-[11px] font-medium text-[#425864]">View only</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(
+                                item.patient_id !== null && !Number.isNaN(Number(item.patient_id))
+                                  ? `/workspace/triage/${item.patient_id}`
+                                  : "/workspace/triage",
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-[#075E63]"
+                          >
+                            <Stethoscope className="h-3 w-3" aria-hidden="true" />
+                            <span>Assess</span>
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

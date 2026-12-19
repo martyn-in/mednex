@@ -29,9 +29,9 @@ import type { EscalationAlertItem } from "../types/mednex";
 
 const NAV_ITEMS = [
   { label: "Overview", to: "/workspace", icon: LayoutDashboard, end: true, roles: ["nurse", "admin"] },
-  { label: "New Patient", to: "/workspace/register", icon: UserPlus, roles: ["nurse", "admin"] },
+  { label: "New Patient", to: "/workspace/register", icon: UserPlus, roles: ["nurse"] },
   { label: "Patient Queue", to: "/workspace/queue", icon: ListChecks, roles: ["nurse", "admin"] },
-  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse", "admin"] },
+  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse"] },
   { label: "Departments", to: "/workspace/departments", icon: Building2, roles: ["nurse", "admin"] },
   { label: "Analytics", to: "/workspace/analytics", icon: BarChart3, roles: ["nurse", "admin"] },
   { label: "Admin", to: "/workspace/settings", icon: Settings, roles: ["admin"] },
@@ -278,13 +278,15 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
           </div>
 
           <div className="flex items-center gap-2 relative">
-            <Link
-              to="/workspace/register"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>New Patient</span>
-            </Link>
+            {session.role !== "admin" && (
+              <Link
+                to="/workspace/register"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>New Patient</span>
+              </Link>
+            )}
 
             <div className="relative">
               <button
@@ -327,7 +329,11 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
                         <div key={al.id} className="rounded-xl bg-white/85 border border-white p-3 text-xs space-y-2">
                           <p className="font-medium text-[#091C26]">{al.message}</p>
                           <div className="flex items-center justify-between gap-2">
-                            {al.patient_id !== null && al.patient_id !== undefined ? (
+                            {session.role === "admin" ? (
+                              <span className="text-[11px] font-medium text-[#425864]">
+                                Clinician review required
+                              </span>
+                            ) : al.patient_id !== null && al.patient_id !== undefined ? (
                               <button
                                 type="button"
                                 onClick={() => {

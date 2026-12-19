@@ -62,7 +62,11 @@ def get_queue(
             continue
         if priority is not None and (eff_prio != priority and q.preliminary_priority != priority):
             continue
-        if status and status != "All" and q.status != status:
+        if status and status != "All":
+            if q.status != status:
+                continue
+        elif q.status == "completed":
+            # Once consultation is completed, remove from active live queue by default
             continue
 
         arr_dt = q.arrival_time

@@ -60,7 +60,9 @@ def priority_sort_tuple(
     4. Arrival timestamp ascending (FIFO fairness inside equal priority tiers).
     """
     is_completed = 1 if status == "completed" else 0
-    if confirmed_priority is not None:
+    if status == "referred_emergency":
+        prio_rank = 0
+    elif confirmed_priority is not None:
         prio_rank = int(confirmed_priority)
     elif requires_immediate_review or abstained:
         prio_rank = 0

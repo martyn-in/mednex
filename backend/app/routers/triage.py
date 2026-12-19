@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/triage", tags=["Triage"])
 def execute_triage(
     payload: TriageRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
 ):
     if payload.patient_id is not None:
         patient = db.query(Patient).filter(Patient.id == payload.patient_id).first()
@@ -170,7 +170,7 @@ def review_triage_assessment(
     assessment_id: int,
     payload: ClinicalReviewRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
 ):
     assessment = db.query(TriageAssessment).filter(TriageAssessment.id == assessment_id).first()
     if not assessment:

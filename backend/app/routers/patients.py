@@ -127,7 +127,7 @@ def _serialize_queue(q: QueueEntry) -> dict:
 def register_patient(
     payload: PatientCreateRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["nurse", "doctor", "admin"])),
+    user: UserAccount = Depends(require_roles(["nurse", "doctor"])),
 ):
     code = payload.patient_code.strip() if payload.patient_code else next_patient_code(db)
     if db.query(Patient).filter(Patient.patient_code == code).first():

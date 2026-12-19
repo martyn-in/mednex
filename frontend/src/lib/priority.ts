@@ -73,3 +73,23 @@ export function formatWaitDuration(minutes: number): string {
   const rem = Math.round(minutes % 60);
   return `${hrs}h ${rem}m`;
 }
+
+/**
+ * Shared urgency-first rank matching backend `priority_sort_tuple`:
+ * 0 = referred emergency or unconfirmed immediate-review / abstained
+ * 1 = P1 Critical, 2 = P2 Emergency, 3 = P3 Urgent, 4 = P4 Less Urgent, 5 = P5 Routine
+ */
+export function getQueueUrgencyRank(item: {
+  status: string;
+  confirmed_priority: number | null;
+  preliminary_priority: number | null;
+  requires_immediate_review?: boolean;
+  abstained?: boolean;
+}): number {
+  if (item.status === "referred_emergency") return 0;
+  if (item.confirmed_priority !== null && item.confirmed_priority !== undefined) {
+    return item.confirmed_priority;
+  }
+  if (item.requires_immediate_review || item.abstained) return 0;
+  return item.preliminary_priority ?? 3;
+}
