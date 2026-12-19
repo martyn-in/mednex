@@ -79,6 +79,32 @@ def decode_access_token(token: str) -> dict:
         ) from exc
 
 
+def _resolve_user(payload: dict, db: Session) -> UserAccount:
+    username = payload.get("sub")
+    role = payload.get("role")
+    user = db.query(UserAccount).filter(UserAccount.username == username).first()
+    if not user and username in ("doctor", "nurse") and role == username:
+        # Recover station accounts seamlessly on ephemeral serverless instances after valid HMAC-signed JWT check
+        full_name = (
+            "OPD Doctor Consultation Desk"
+            if username == "doctor"
+            else "Clinician Triage Station"
+        )
+        user = UserAccount(
+            username=username,
+            full_name=str(payload.get("name") or full_name),
+            role=role,
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing.")
+    return user
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: Session = Depends(get_db),
@@ -90,10 +116,7 @@ def get_current_user(
             detail="Authentication required. Sign in via /api/auth/login.",
         )
     payload = decode_access_token(credentials.credentials)
-    user = db.query(UserAccount).filter(UserAccount.username == payload.get("sub")).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing.")
-    return user
+    return _resolve_user(payload, db)
 
 
 def get_optional_user(
@@ -104,10 +127,7 @@ def get_optional_user(
     if credentials is None or not credentials.credentials:
         return None
     payload = decode_access_token(credentials.credentials)
-    user = db.query(UserAccount).filter(UserAccount.username == payload.get("sub")).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing.")
-    return user
+    return _resolve_user(payload, db)
 
 
 def require_roles(allowed_roles: Iterable[str]) -> Callable:

@@ -287,6 +287,18 @@ def ensure_base_records(db: Session) -> None:
                     is_active=True,
                 )
             )
+    if not db.query(UserAccount).filter(UserAccount.username == "doctor").first():
+        import secrets
+
+        db.add(
+            UserAccount(
+                username="doctor",
+                full_name="OPD Doctor Consultation Desk",
+                role="doctor",
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                is_active=True,
+            )
+        )
     db.commit()
 
     # On ephemeral serverless containers (Vercel), pre-load verified measured holdout metrics from disk if DB is fresh

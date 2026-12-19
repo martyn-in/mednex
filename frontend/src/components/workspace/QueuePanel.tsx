@@ -133,6 +133,7 @@ export const QueuePanel: React.FC<{
   }, [fetchQueue]);
 
   const isAdmin = session?.role === "admin";
+  const isDoctor = session?.role === "doctor";
 
   const sortedItems = useMemo(() => {
     if (!data) return [];
@@ -236,6 +237,8 @@ export const QueuePanel: React.FC<{
           <p className="text-xs sm:text-sm text-[#425864]">
             {activeView === "tv"
               ? "Live privacy-safe token board with audio callouts inside the same queue workspace."
+              : isDoctor
+              ? "Read-only Doctor view showing full patient details directly — no action buttons."
               : "Ordered by confirmed clinical priority while keeping chronological fairness within each tier."}
           </p>
         </div>
@@ -323,14 +326,16 @@ export const QueuePanel: React.FC<{
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-white border border-red-200 px-3.5 py-2.5 text-xs"
               >
                 <span className="font-medium text-[#091C26]">{al.message}</span>
-                <button
-                  type="button"
-                  onClick={() => handleAcknowledge(al.id)}
-                  className="inline-flex items-center gap-1 rounded-full bg-red-700 text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-red-800 shrink-0 min-h-[34px]"
-                >
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                  <span>Acknowledge</span>
-                </button>
+                {!isDoctor && (
+                  <button
+                    type="button"
+                    onClick={() => handleAcknowledge(al.id)}
+                    className="inline-flex items-center gap-1 rounded-full bg-red-700 text-white px-3.5 py-1.5 text-xs font-semibold hover:bg-red-800 shrink-0 min-h-[34px]"
+                  >
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    <span>Acknowledge</span>
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -631,50 +636,52 @@ export const QueuePanel: React.FC<{
                   </div>
                 )}
 
-                {/* Actions */}
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-[#D5DFE5]/60">
-                  <button
-                    type="button"
-                    onClick={() => openDrawer(item.patient_id)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-3.5 py-2 text-xs font-semibold text-[#425864] hover:border-[#075E63] hover:text-[#091C26] min-h-[38px]"
-                  >
-                    <History className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-                    <span>Audit &amp; Timeline</span>
-                  </button>
-
-                  {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (
+                {/* Actions (hidden completely in read-only Doctor Portal) */}
+                {!isDoctor && (
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-[#D5DFE5]/60">
                     <button
                       type="button"
-                      onClick={() => onInspectAssessment(item.patient_id)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-4 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[38px]"
+                      onClick={() => openDrawer(item.patient_id)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#D5DFE5] bg-white px-3.5 py-2 text-xs font-semibold text-[#425864] hover:border-[#075E63] hover:text-[#091C26] min-h-[38px]"
                     >
-                      <Stethoscope className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Assess</span>
+                      <History className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                      <span>Audit &amp; Timeline</span>
                     </button>
-                  )}
 
-                  {(item.status === "waiting" || item.status === "referred_emergency") && (
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(item.id, "under_consultation", item)}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-4 py-2 text-xs font-semibold hover:bg-[#075E63] min-h-[38px]"
-                    >
-                      <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{item.status === "referred_emergency" ? "Urgent Consult" : "Consult"}</span>
-                    </button>
-                  )}
+                    {!isAdmin && item.status !== "under_consultation" && item.status !== "completed" && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectAssessment(item.patient_id)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#075E63]/35 bg-[#EAF6FA] px-4 py-2 text-xs font-semibold text-[#075E63] hover:bg-[#075E63] hover:text-white min-h-[38px]"
+                      >
+                        <Stethoscope className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Assess</span>
+                      </button>
+                    )}
 
-                  {item.status === "under_consultation" && (
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(item.id, "completed")}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[38px]"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Complete</span>
-                    </button>
-                  )}
-                </div>
+                    {(item.status === "waiting" || item.status === "referred_emergency") && (
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(item.id, "under_consultation", item)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#091C26] text-white px-4 py-2 text-xs font-semibold hover:bg-[#075E63] min-h-[38px]"
+                      >
+                        <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{item.status === "referred_emergency" ? "Urgent Consult" : "Consult"}</span>
+                      </button>
+                    )}
+
+                    {item.status === "under_consultation" && (
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(item.id, "completed")}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] min-h-[38px]"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Complete</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}

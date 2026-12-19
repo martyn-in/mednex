@@ -123,7 +123,7 @@ export const WorkspaceRoleGate: React.FC = () => {
                   OPD Consultation Portal &amp; Full Patient Details
                 </p>
                 <p className="text-xs text-[#425864] mt-1.5 leading-relaxed max-w-lg">
-                  View all patient details directly in queue — vitals, complaints, history, medications, red flags — call tokens with voice announcement, and complete consultations.
+                  Read-only access to view all patient details directly in queue — vitals, complaints, history, medications, red flags, and triage notes.
                 </p>
               </div>
             </div>

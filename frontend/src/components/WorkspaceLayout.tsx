@@ -32,7 +32,7 @@ const NAV_ITEMS = [
   { label: "Overview", to: "/workspace", icon: LayoutDashboard, end: true, roles: ["nurse", "doctor", "admin"] },
   { label: "New Patient", to: "/workspace/register", icon: UserPlus, roles: ["nurse"] },
   { label: "Patient Queue", to: "/workspace/queue", icon: ListChecks, roles: ["nurse", "doctor", "admin"] },
-  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse", "doctor"] },
+  { label: "Assessments", to: "/workspace/triage", icon: Stethoscope, roles: ["nurse"] },
   { label: "Departments", to: "/workspace/departments", icon: Building2, roles: ["nurse", "doctor", "admin"] },
   { label: "Analytics", to: "/workspace/analytics", icon: BarChart3, roles: ["nurse", "doctor", "admin"] },
   { label: "Admin", to: "/workspace/settings", icon: Settings, roles: ["admin"] },
@@ -360,7 +360,7 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
           </div>
 
           <div className="flex items-center gap-2 relative">
-            {session.role !== "admin" && (
+            {session.role === "nurse" && (
               <Link
                 to="/workspace/register"
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#075E63] text-white px-4 py-2 text-xs font-semibold hover:bg-[#091C26] transition-colors min-h-[40px]"
@@ -411,9 +411,9 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
                         <div key={al.id} className="rounded-xl bg-white/85 border border-white p-3 text-xs space-y-2">
                           <p className="font-medium text-[#091C26]">{al.message}</p>
                           <div className="flex items-center justify-between gap-2">
-                            {session.role === "admin" ? (
+                            {session.role === "admin" || session.role === "doctor" ? (
                               <span className="text-[11px] font-medium text-[#425864]">
-                                Clinician review required
+                                {session.role === "doctor" ? "Read-only alert view" : "Clinician review required"}
                               </span>
                             ) : al.patient_id !== null && al.patient_id !== undefined ? (
                               <button
@@ -438,14 +438,16 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
                                 Sign in to Inspect
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleAck(al.id)}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-2.5 py-1 font-semibold"
-                            >
-                              <Check className="h-3 w-3" aria-hidden="true" />
-                              <span>Acknowledge</span>
-                            </button>
+                            {session.role !== "doctor" && (
+                              <button
+                                type="button"
+                                onClick={() => handleAck(al.id)}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-2.5 py-1 font-semibold"
+                              >
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                                <span>Acknowledge</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
