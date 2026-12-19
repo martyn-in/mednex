@@ -11,8 +11,14 @@ import {
 import { api } from "../lib/api";
 import { formatWaitDuration } from "../lib/priority";
 import { MedNexLogo } from "../components/MedNexLogo";
+import {
+  announceTokenCallout,
+  playHospitalChime,
+  subscribeTokenCallouts,
+  type AnnouncementLang,
+} from "../lib/tokenAnnouncer";
 
-type DisplayLang = "en" | "hi" | "te";
+type DisplayLang = AnnouncementLang;
 
 interface PublicDisplayItem {
   token_number: string;
@@ -44,55 +50,8 @@ const PRIORITY_PUBLIC_LABEL: Record<number, { label: string; cls: string }> = {
   5: { label: "P5 · Routine", cls: "bg-[#F8FAFC] text-[#091C26] border-[#D5DFE5]" },
 };
 
-function playSoftChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [523.25, 659.25];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.22);
-      gain.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + idx * 0.22 + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.22 + 0.36);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + idx * 0.22);
-      osc.stop(ctx.currentTime + idx * 0.22 + 0.4);
-    });
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 1000);
-  } catch {
-    // AudioContext blocked until gesture
-  }
-}
-
-function speakTokenCallout(token: string, department: string, lang: DisplayLang) {
-  playSoftChime();
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  try {
-    const spokenToken = token.replace(/-/g, " ").split("").join(" ").replace(/\s+/g, " ");
-    let phrase = `Token ${spokenToken}, please proceed to ${department}.`;
-    let bcp47 = "en-IN";
-    if (lang === "hi") {
-      phrase = `टोकन ${token.replace("OPD-", "ओ पी डी ")}, कृपया ${department} जाएं।`;
-      bcp47 = "hi-IN";
-    } else if (lang === "te") {
-      phrase = `టోకెన్ ${token.replace("OPD-", "ఓ పి డి ")}, దయచేసి ${department} కు వెళ్ళండి.`;
-      bcp47 = "te-IN";
-    }
-    const utter = new SpeechSynthesisUtterance(phrase);
-    utter.lang = bcp47;
-    utter.rate = 0.92;
-    window.speechSynthesis.cancel();
-    window.setTimeout(() => window.speechSynthesis.speak(utter), 420);
-  } catch {
-    // Ignore speech errors in restricted browsers
-  }
+function speakTokenCallout(token: string, department: string, lang: DisplayLang, urgent = false) {
+  announceTokenCallout(token, department, { lang, urgent, broadcast: false });
 }
 
 export const WaitingDisplayPage: React.FC = () => {
@@ -127,7 +86,7 @@ export const WaitingDisplayPage: React.FC = () => {
       if (newlyCalled.length > 0 && audioEnabled) {
         const latest = newlyCalled[0];
         setLastAnnounced(`${latest.token_number} → ${latest.department}`);
-        speakTokenCallout(latest.token_number, latest.department, lang);
+        speakTokenCallout(latest.token_number, latest.department, lang, (latest.priority_level ?? 5) <= 2);
       }
     } catch {
       // Keep last known screen state calmly on transient network hiccups
@@ -139,8 +98,18 @@ export const WaitingDisplayPage: React.FC = () => {
     const poll = window.setInterval(() => {
       void fetchDisplay();
     }, 6000);
-    return () => window.clearInterval(poll);
-  }, [fetchDisplay]);
+    const unsub = subscribeTokenCallouts((payload) => {
+      setLastAnnounced(`${payload.tokenNumber} → ${payload.department}`);
+      void fetchDisplay();
+      if (audioEnabled) {
+        speakTokenCallout(payload.tokenNumber, payload.department, lang, Boolean(payload.urgent));
+      }
+    });
+    return () => {
+      window.clearInterval(poll);
+      unsub();
+    };
+  }, [fetchDisplay, audioEnabled, lang]);
 
   useEffect(() => {
     const t = window.setInterval(() => setClock(new Date()), 1000);
@@ -165,7 +134,7 @@ export const WaitingDisplayPage: React.FC = () => {
     const next = !audioEnabled;
     setAudioEnabled(next);
     if (next) {
-      playSoftChime();
+      playHospitalChime(false);
     } else if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }

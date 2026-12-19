@@ -149,7 +149,7 @@ export const WorkspaceLayout: React.FC<{ children?: React.ReactNode }> = ({ chil
       {/* Desktop Collapsible Liquid Glass Sidebar */}
       <aside
         aria-label="Workspace navigation"
-        className={`hidden lg:flex flex-col sticky top-0 h-screen z-30 shrink-0 liquid-glass-solid border-r border-white/80 transition-all duration-200 ${
+        className={`hidden lg:flex flex-col sticky top-0 h-screen overflow-hidden z-30 shrink-0 liquid-glass-solid border-r border-white/80 transition-all duration-200 ${
           collapsed ? "w-20" : "w-56 xl:w-64"
         }`}
       >

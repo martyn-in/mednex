@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   BellRing,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { formatWaitDuration, getQueueUrgencyRank } from "../../lib/priority";
+import { announceTokenCallout } from "../../lib/tokenAnnouncer";
 import { ConditionBadgeList } from "../ConditionBadges";
 import { PriorityBadge, QueueStatusBadge } from "../PriorityBadge";
 import { TableSkeleton } from "../Skeletons";
@@ -36,6 +38,7 @@ interface PatientDrawerPayload {
   intake_records: Array<{ chief_complaint: string; systolic_bp: number | null; diastolic_bp: number | null; spo2: number | null }>;
   queue_entries: Array<{
     token_number: string;
+    status?: string;
     arrival_time: string | null;
     review_confirmed_at: string | null;
     consultation_started_at: string | null;
@@ -136,17 +139,38 @@ export const QueuePanel: React.FC<{
     return copy;
   }, [data, sortBy]);
 
-  const handleStatusChange = async (queueId: number, status: string) => {
+  const handleStatusChange = async (
+    queueId: number,
+    status: string,
+    item?: Pick<QueueItem, "token_number" | "effective_department" | "status" | "confirmed_priority" | "preliminary_priority">
+  ) => {
     if (!session) {
       notify("warning", "Sign in required");
       setAuthModalOpen(true);
       return;
     }
+
+    // Call out loudly & clearly right inside the click gesture when moving to consultation
+    if (status === "under_consultation" && item) {
+      const isUrgent =
+        item.status === "referred_emergency" ||
+        (item.confirmed_priority ?? item.preliminary_priority ?? 5) <= 2;
+      announceTokenCallout(item.token_number, item.effective_department, {
+        lang: "en",
+        urgent: isUrgent,
+        broadcast: true,
+      });
+    }
+
     try {
       await api.patch(`/api/queue/${queueId}/status`, { status });
       notify(
         "success",
-        status === "completed" ? "Consultation completed — removed from queue" : "Patient status updated"
+        status === "completed"
+          ? "Consultation completed — removed from queue"
+          : status === "under_consultation" && item
+          ? `Calling ${item.token_number} to ${item.effective_department}`
+          : "Patient status updated"
       );
       await fetchQueue();
       onQueueUpdated();
@@ -419,7 +443,7 @@ export const QueuePanel: React.FC<{
                           {(item.status === "waiting" || item.status === "referred_emergency") && (
                             <button
                               type="button"
-                              onClick={() => handleStatusChange(item.id, "under_consultation")}
+                              onClick={() => handleStatusChange(item.id, "under_consultation", item)}
                               className="inline-flex items-center gap-1 rounded-full bg-[#091C26] text-white px-2.5 py-1.5 text-xs font-semibold hover:bg-[#075E63] whitespace-nowrap"
                             >
                               <Play className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -496,7 +520,7 @@ export const QueuePanel: React.FC<{
                   {(item.status === "waiting" || item.status === "referred_emergency") && (
                     <button
                       type="button"
-                      onClick={() => handleStatusChange(item.id, "under_consultation")}
+                      onClick={() => handleStatusChange(item.id, "under_consultation", item)}
                       className="flex-1 rounded-full bg-[#075E63] text-white py-2 text-xs font-semibold min-h-[42px]"
                     >
                       Consult
@@ -525,90 +549,100 @@ export const QueuePanel: React.FC<{
         </>
       )}
 
-      {/* Animated Contextual Patient Detail Drawer */}
-      {drawerData && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Patient Clinical Detail Drawer"
-          className="fixed inset-0 z-[95] flex justify-end bg-[#091C26]/30 backdrop-blur-sm"
-        >
-          <div className="liquid-glass-solid w-full max-w-lg h-full overflow-y-auto p-6 sm:p-7 space-y-5 border-l border-[#D5DFE5]">
-            <div className="flex items-start justify-between gap-3 border-b border-[#D5DFE5]/50 pb-4">
-              <div>
-                <h4 className="font-display text-lg font-bold text-[#091C26]">
-                  {drawerData.patient.display_name}
-                </h4>
-                <p className="text-xs text-[#425864]">
-                  {drawerData.patient.patient_code} · Age {drawerData.patient.age ?? "N/A"} ·{" "}
-                  {drawerData.patient.sex}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerData(null)}
-                aria-label="Close patient drawer"
-                className="rounded-full h-10 w-10 border border-[#D5DFE5] bg-white flex items-center justify-center text-[#091C26]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {drawerData.intake_records[0] && (
-              <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
-                <p className="font-semibold text-[#091C26]">Presenting Complaint, Vitals &amp; Conditions</p>
-                <p className="text-[#425864]">{drawerData.intake_records[0].chief_complaint}</p>
-                <ConditionBadgeList
-                  badges={drawerData.condition_badges}
-                  vitals={drawerData.vitals_summary}
-                  maxVisible={6}
-                />
-              </div>
-            )}
-
-            <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
-              <p className="font-semibold text-[#091C26]">Clinician Review History</p>
-              {drawerData.reviews.length === 0 ? (
-                <p className="text-[#425864]">Awaiting initial clinician review.</p>
-              ) : (
-                drawerData.reviews.map((r) => (
-                  <div key={r.id} className="border-t border-[#D5DFE5] pt-2 first:border-0 first:pt-0">
-                    <p className="font-semibold text-[#091C26]">
-                      {r.reviewer_username} · {r.action} → P{r.confirmed_triage_level} ({r.confirmed_department})
-                    </p>
-                    {r.override_reason && <p className="text-[#425864]">Reason: {r.override_reason}</p>}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="rounded-2xl bg-white/68 backdrop-blur-xl border border-white/85 shadow-xs p-4 space-y-2 text-xs">
-              <p className="font-semibold text-[#091C26] flex items-center gap-1.5">
-                <History className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
-                <span>Audit Timeline</span>
-              </p>
-              {drawerData.history.map((h) => (
-                <div key={h.id} className="border-t border-[#D5DFE5] pt-2 first:border-0 first:pt-0">
-                  <p className="font-medium text-[#091C26]">{h.action}</p>
-                  <p className="text-[#425864]">{h.details}</p>
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const pid = drawerData.patient.id;
-                setDrawerData(null);
-                onInspectAssessment(pid);
-              }}
-              className="w-full rounded-full bg-[#091C26] text-white py-3 text-sm font-semibold hover:bg-[#075E63] min-h-[44px]"
+      {/* Full-Viewport Portal Drawer (covers entire screen including left sidebar cleanly) */}
+      {drawerData &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Patient Clinical Detail Drawer"
+            onClick={() => setDrawerData(null)}
+            className="fixed inset-0 z-[120] flex justify-end bg-[#091C26]/40 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg h-full overflow-y-auto bg-[#F4F9FB]/98 backdrop-blur-2xl p-6 sm:p-7 space-y-5 border-l border-[#D5DFE5] shadow-2xl"
             >
-              Open Full Assessment
-            </button>
-          </div>
-        </div>
-      )}
+              <div className="flex items-start justify-between gap-3 border-b border-[#D5DFE5]/70 pb-4">
+                <div>
+                  <h4 className="font-display text-lg font-bold text-[#091C26]">
+                    {drawerData.patient.display_name}
+                  </h4>
+                  <p className="text-xs text-[#425864]">
+                    {drawerData.patient.patient_code} · Age {drawerData.patient.age ?? "N/A"} ·{" "}
+                    {drawerData.patient.sex}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerData(null)}
+                  aria-label="Close patient drawer"
+                  className="rounded-full h-10 w-10 border border-[#D5DFE5] bg-white flex items-center justify-center text-[#091C26] hover:border-[#075E63] shrink-0"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {drawerData.intake_records[0] && (
+                <div className="rounded-2xl bg-white border border-[#D5DFE5] shadow-xs p-4 space-y-2 text-xs">
+                  <p className="font-semibold text-[#091C26]">Presenting Complaint, Vitals &amp; Conditions</p>
+                  <p className="text-[#425864] leading-relaxed">{drawerData.intake_records[0].chief_complaint}</p>
+                  <ConditionBadgeList
+                    badges={drawerData.condition_badges}
+                    vitals={drawerData.vitals_summary}
+                    maxVisible={6}
+                  />
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-white border border-[#D5DFE5] shadow-xs p-4 space-y-2 text-xs">
+                <p className="font-semibold text-[#091C26]">Clinician Review History</p>
+                {drawerData.reviews.length === 0 ? (
+                  <p className="text-[#425864]">Awaiting initial clinician review.</p>
+                ) : (
+                  drawerData.reviews.map((r) => (
+                    <div key={r.id} className="border-t border-[#D5DFE5] pt-2 first:border-0 first:pt-0">
+                      <p className="font-semibold text-[#091C26]">
+                        {r.reviewer_username} · {r.action} → P{r.confirmed_triage_level} ({r.confirmed_department})
+                      </p>
+                      {r.override_reason && <p className="text-[#425864]">Reason: {r.override_reason}</p>}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="rounded-2xl bg-white border border-[#D5DFE5] shadow-xs p-4 space-y-2 text-xs">
+                <p className="font-semibold text-[#091C26] flex items-center gap-1.5">
+                  <History className="h-3.5 w-3.5 text-[#075E63]" aria-hidden="true" />
+                  <span>Audit Timeline</span>
+                </p>
+                {drawerData.history.map((h) => (
+                  <div key={h.id} className="border-t border-[#D5DFE5] pt-2 first:border-0 first:pt-0">
+                    <p className="font-medium text-[#091C26]">{h.action}</p>
+                    <p className="text-[#425864]">{h.details}</p>
+                  </div>
+                ))}
+              </div>
+
+              {!isAdmin &&
+                drawerData.queue_entries[0]?.status !== "under_consultation" &&
+                drawerData.queue_entries[0]?.status !== "completed" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pid = drawerData.patient.id;
+                      setDrawerData(null);
+                      onInspectAssessment(pid);
+                    }}
+                    className="w-full rounded-full bg-[#091C26] text-white py-3 text-sm font-semibold hover:bg-[#075E63] min-h-[44px]"
+                  >
+                    Open Full Assessment
+                  </button>
+                )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

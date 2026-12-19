@@ -68,7 +68,7 @@ export const ConditionBadgeList: React.FC<{
             <span
               key={`${b.label}-${idx}`}
               title={b.detail}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-tight ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-tight max-w-full break-words ${
                 SEVERITY_STYLE[b.severity] || SEVERITY_STYLE.info
               }`}
             >
