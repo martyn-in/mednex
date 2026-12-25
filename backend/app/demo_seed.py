@@ -506,14 +506,13 @@ def seed_demo_patients(db: Session) -> Dict[str, Any]:
 
 
 def reset_all_demo_data(db: Session, preserve_evaluations: bool = False) -> Dict[str, Any]:
-    """Wipe transactional patient/queue/alert/audit records and re-seed clean demo state."""
+    """Wipe transactional patient/queue/alert records and re-seed clean demo state. AuditLog is append-only and never deleted."""
     db.query(EscalationAlert).delete()
     db.query(ClinicalReview).delete()
     db.query(QueueEntry).delete()
     db.query(TriageAssessment).delete()
     db.query(PatientIntakeRecord).delete()
     db.query(Patient).delete()
-    db.query(AuditLog).delete()
     if not preserve_evaluations:
         db.query(ModelEvaluationResult).delete()
     db.commit()

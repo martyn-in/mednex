@@ -69,6 +69,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(() => {
+    void api.post("/api/auth/logout", {}).catch(() => {});
     storeSession(null);
     setSession(null);
   }, []);

@@ -27,8 +27,18 @@ class Settings:
         "MEDNEX_DATABASE_URL",
         f"sqlite:///{(DATA_DIR / 'mednex.db').as_posix()}",
     )
-    SECRET_KEY: str = os.getenv("MEDNEX_SECRET_KEY") or secrets.token_urlsafe(48)
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("MEDNEX_ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
+    _RAW_SECRET_KEY: str = os.getenv("MEDNEX_SECRET_KEY", "").strip()
+    if ENV == "production" and len(_RAW_SECRET_KEY.encode("utf-8")) < 32:
+        raise RuntimeError(
+            "MEDNEX_SECRET_KEY must be explicitly set and at least 32 bytes in production."
+        )
+    SECRET_KEY: str = _RAW_SECRET_KEY or secrets.token_urlsafe(48)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("MEDNEX_ACCESS_TOKEN_EXPIRE_MINUTES", "120"))
+    ALLOW_DEMO_SESSIONS: bool = os.getenv("MEDNEX_ALLOW_DEMO_SESSIONS", "false").lower() == "true"
+    TRUSTED_PROXY_COUNT: int = int(os.getenv("MEDNEX_TRUSTED_PROXY_COUNT", "1"))
+    DATA_KEY: str = os.getenv("MEDNEX_DATA_KEY", "").strip()
+    AUTH_COOKIE_NAME: str = os.getenv("MEDNEX_AUTH_COOKIE_NAME", "mednex_session")
+    COOKIE_SECURE: bool = os.getenv("MEDNEX_COOKIE_SECURE", "true" if ENV == "production" else "false").lower() == "true"
 
     RULES_PATH: Path = ROOT_DIR / os.getenv("MEDNEX_RULES_PATH", "rules/clinical_rules_v1.json")
     OFFICIAL_RUBRIC_PATH: Path = ROOT_DIR / os.getenv("MEDNEX_OFFICIAL_RUBRIC_PATH", "rules/official_rubric.json")

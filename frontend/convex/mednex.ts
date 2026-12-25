@@ -13,6 +13,10 @@ const SYNCED_TABLES = [
   "audit_logs",
 ] as const;
 
+/**
+ * Strictly non-PII aggregate operational counts exposed for health/status monitors.
+ * No patient names, codes, complaints, or clinical records are returned.
+ */
 export const getPublicStats = query({
   args: {},
   handler: async (ctx) => {
@@ -78,8 +82,27 @@ export const applySyncSnapshot = internalMutation({
   args: {
     snapshot: v.any(),
     source: v.optional(v.string()),
+    expected_revision: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    const existingMeta = await ctx.db
+      .query("sync_meta")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .first();
+    const currentRevision = existingMeta?.revision ?? 0;
+
+    // Optimistic concurrency guard: reject stale writers instead of silently overwriting newer state
+    if (
+      args.expected_revision !== undefined &&
+      args.expected_revision !== currentRevision
+    ) {
+      return {
+        conflict: true,
+        current_revision: currentRevision,
+        expected_revision: args.expected_revision,
+      };
+    }
+
     const snap = (args.snapshot || {}) as Record<string, any[]>;
     for (const table of SYNCED_TABLES) {
       const existing = await ctx.db.query(table).collect();
@@ -93,11 +116,7 @@ export const applySyncSnapshot = internalMutation({
     }
 
     const nowIso = new Date().toISOString();
-    const existingMeta = await ctx.db
-      .query("sync_meta")
-      .withIndex("by_key", (q) => q.eq("key", "global"))
-      .first();
-    const nextRevision = (existingMeta?.revision ?? 0) + 1;
+    const nextRevision = currentRevision + 1;
     if (existingMeta) {
       await ctx.db.patch(existingMeta._id, {
         revision: nextRevision,
@@ -112,7 +131,7 @@ export const applySyncSnapshot = internalMutation({
         source: args.source ?? "fastapi",
       });
     }
-    return { revision: nextRevision, updated_at: nowIso };
+    return { conflict: false, revision: nextRevision, updated_at: nowIso };
   },
 });
 

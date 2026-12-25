@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 import re
 import time
 from typing import AsyncIterator, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from backend.app.auth import require_roles
 from backend.app.config import settings
@@ -25,6 +28,7 @@ router = APIRouter(prefix="/api/voice", tags=["Voice Intake"])
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB safety limit
 MIN_AUDIO_BYTES = 44  # Minimum valid container/header size (e.g., WAV header is 44 bytes)
+UPLOAD_CHUNK_BYTES = 64 * 1024  # 64 KB bounded stream chunks
 ALLOWED_VOICE_LANGS = {"auto", "en", "hi", "te", "ta", "bn", "mr"}
 INDIC_ACCURACY_LANGS = {"te", "ta", "bn", "mr"}
 ALLOWED_AUDIO_EXTENSIONS = {
@@ -104,6 +108,20 @@ def _validate_audio_upload(filename: str, content_type: str, raw_bytes: bytes) -
     return clean_name, (mime if mime else "audio/webm")
 
 
+async def _read_audio_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    """Read uploaded audio in 64 KB chunks and abort immediately with HTTP 413 on overflow."""
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            buf.clear()
+            raise HTTPException(status_code=413, detail="Audio recording exceeds 10 MB limit.")
+    return bytes(buf)
+
+
 @router.post("/transcribe")
 async def transcribe_chief_complaint(
     audio: UploadFile = File(...),
@@ -119,7 +137,7 @@ async def transcribe_chief_complaint(
     - Fast `qwen/qwen3.8-27b` PII-scrubbed cleanup only on longer / mixed-script utterances
     """
     t0 = time.perf_counter()
-    raw_bytes = await audio.read()
+    raw_bytes = await _read_audio_bounded(audio, MAX_AUDIO_BYTES)
     filename, content_type = _validate_audio_upload(audio.filename or "complaint.webm", audio.content_type or "", raw_bytes)
 
     if not settings.GROQ_API_KEY:
@@ -168,12 +186,17 @@ async def transcribe_chief_complaint(
                     files={"file": (filename, raw_bytes, content_type)},
                 )
         except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail=f"Groq speech service unreachable: {exc}") from exc
-
-        if stt_resp.status_code != 200:
+            logger.exception("Groq speech service request failed")
             raise HTTPException(
                 status_code=502,
-                detail=f"Groq speech transcription failed ({stt_resp.status_code}).",
+                detail="Voice transcription service is temporarily unreachable.",
+            ) from exc
+
+        if stt_resp.status_code != 200:
+            logger.error("Groq speech transcription returned status %s", stt_resp.status_code)
+            raise HTTPException(
+                status_code=502,
+                detail="Voice transcription service failed. Please retry.",
             )
 
         raw_transcript = (stt_resp.json().get("text") or "").strip()

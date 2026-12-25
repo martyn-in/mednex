@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-from typing import Any, Dict, List, Optional
+import os
+import tempfile
+from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import desc, text
 from sqlalchemy.orm import Session
 
@@ -154,12 +157,59 @@ def list_demo_scenarios():
     return {"scenarios": DEMO_SCENARIOS}
 
 
+class _EscalationRuleFieldThreshold(BaseModel):
+    field: str = Field(..., min_length=1, max_length=64)
+    threshold: float
+
+
+class _EscalationRuleSchema(BaseModel):
+    rule_id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=160)
+    enabled: bool = True
+    condition_type: Literal[
+        "vital_lt",
+        "vital_ge_any",
+        "vital_outside_range",
+        "temp_celsius_ge",
+        "primer_l1_shock",
+        "primer_l1_child_brady",
+        "primer_l2_danger_vitals",
+        "keyword_any",
+    ] = "keyword_any"
+    field: Optional[str] = Field(default=None, max_length=64)
+    threshold: Optional[float] = None
+    fields: Optional[List[_EscalationRuleFieldThreshold]] = None
+    min_normal: Optional[float] = None
+    max_normal: Optional[float] = None
+    keywords: Optional[List[str]] = None
+    override_triage_level: int = Field(..., ge=1, le=5)
+    recommended_department: Optional[str] = Field(default=None, max_length=100)
+    requires_immediate_clinical_review: bool = True
+    reason: str = Field(..., min_length=1, max_length=500)
+
+
+class _ClinicalRulesImportSchema(BaseModel):
+    rule_set_version: str = Field(..., min_length=1, max_length=64)
+    source: Optional[str] = Field(default="official_import", max_length=100)
+    is_official_rubric: bool = True
+    clinical_validity_notice: Optional[str] = Field(default="", max_length=1000)
+    input_validation_bounds: Dict[str, Any] = Field(default_factory=dict)
+    abstention_policy: Dict[str, Any] = Field(default_factory=dict)
+    priority_scale: Dict[str, Any] = Field(default_factory=dict)
+    escalation_rules: List[_EscalationRuleSchema] = Field(..., max_length=200)
+
+
 @router.post("/demo/reset")
 def reset_demo(
     preserve_evaluations: bool = Query(default=True),
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_roles(["admin", "nurse", "doctor"])),
+    user: UserAccount = Depends(require_roles(["admin"])),
 ):
+    if settings.ENV == "production":
+        raise HTTPException(
+            status_code=403,
+            detail="Demo database reset is disabled in production environments.",
+        )
     summary = reset_all_demo_data(db, preserve_evaluations=preserve_evaluations)
     db.add(
         AuditLog(
@@ -169,7 +219,7 @@ def reset_demo(
             entity_type="system",
             entity_id="demo",
             after_state=summary,
-            details=f"Reset demo database and seeded {summary['seeded_patients']} synthetic patients.",
+            details=f"Reset demo database and seeded {summary['seeded_patients']} synthetic patients (audit log preserved).",
         )
     )
     db.commit()
@@ -189,30 +239,34 @@ def import_official_rules(
 ):
     if len(json.dumps(payload)) > 262144:
         raise HTTPException(status_code=422, detail="Clinical rubric payload exceeds 256 KB limit.")
-    version = payload.get("rule_set_version")
-    rules_list = payload.get("escalation_rules")
-    if not isinstance(version, str) or not version.strip() or len(version.strip()) > 64:
-        raise HTTPException(status_code=422, detail="Invalid clinical rubric JSON: 'rule_set_version' must be a non-empty string (<= 64 chars).")
-    if not isinstance(rules_list, list) or len(rules_list) > 200:
-        raise HTTPException(status_code=422, detail="Invalid clinical rubric JSON: 'escalation_rules' must be a list of <= 200 rule objects.")
-    for idx, rule in enumerate(rules_list):
-        if (
-            not isinstance(rule, dict)
-            or not isinstance(rule.get("rule_id"), str)
-            or not rule["rule_id"].strip()
-            or not isinstance(rule.get("name"), str)
-            or not rule["name"].strip()
-        ):
-            raise HTTPException(status_code=422, detail=f"Invalid escalation rule at index {idx}: requires non-empty string 'rule_id' and 'name'.")
+    try:
+        validated = _ClinicalRulesImportSchema.model_validate(payload)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid clinical rubric JSON schema.",
+        ) from exc
 
+    version = validated.rule_set_version.strip()
     target_path = (
         settings.DATA_DIR / "official_rubric.json"
         if settings.IS_VERCEL
         else settings.OFFICIAL_RUBRIC_PATH
     )
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(target_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+    # Atomic write via temporary file + os.replace to prevent truncated/corrupt rubric files
+    fd, tmp_path = tempfile.mkstemp(prefix=".rubric_", suffix=".json", dir=str(target_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(validated.model_dump(exclude_none=True), f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target_path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+
     safety_engine.reload()
     db.add(
         AuditLog(
@@ -220,13 +274,13 @@ def import_official_rules(
             actor_role=user.role,
             action="clinical_rules_imported",
             entity_type="rules",
-            entity_id=version.strip(),
-            after_state={"is_official_rubric": payload.get("is_official_rubric", True)},
-            details=f"Imported clinical ruleset {version.strip()}.",
+            entity_id=version,
+            after_state={"is_official_rubric": validated.is_official_rubric},
+            details=f"Imported clinical ruleset {version}.",
         )
     )
     db.commit()
-    return {"status": "imported", "rule_set_version": version.strip()}
+    return {"status": "imported", "rule_set_version": version}
 
 
 @router.get("/export/patients")

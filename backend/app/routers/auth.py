@@ -1,12 +1,23 @@
-"""Authentication and station session endpoints (passwordless Clinician & Doctor click-entry + protected Admin login)."""
+"""Authentication, gated demo sessions, HttpOnly cookie issuance, and logout revocation endpoints."""
 
 from __future__ import annotations
 
 import secrets
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
-from backend.app.auth import create_access_token, get_current_user, hash_password, verify_password
+from backend.app.auth import (
+    create_access_token,
+    decode_access_token,
+    extract_raw_token,
+    get_current_user,
+    hash_password,
+    security_scheme,
+    token_denylist,
+    verify_password,
+)
+from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.models import AuditLog, UserAccount
 from backend.app.schemas import LoginRequest, LoginResponse
@@ -14,9 +25,24 @@ from backend.app.schemas import LoginRequest, LoginResponse
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=settings.AUTH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite="strict",
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+
+
 @router.post("/clinician-session", response_model=LoginResponse)
-def enter_clinician_session(db: Session = Depends(get_db)):
-    """Open the Clinician Triage Station directly on click without manual credential entry."""
+def enter_clinician_session(response: Response, db: Session = Depends(get_db)):
+    """Demo-only passwordless Clinician entry. Disabled unless MEDNEX_ALLOW_DEMO_SESSIONS=true."""
+    if not settings.ALLOW_DEMO_SESSIONS:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
     if db.query(UserAccount).count() == 0:
         from backend.app.demo_seed import ensure_base_records
 
@@ -39,6 +65,7 @@ def enter_clinician_session(db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Clinician station is disabled.")
 
     token = create_access_token(username=clinician.username, role="nurse", full_name=clinician.full_name)
+    _set_auth_cookie(response, token)
     return LoginResponse(
         access_token=token,
         username=clinician.username,
@@ -48,8 +75,11 @@ def enter_clinician_session(db: Session = Depends(get_db)):
 
 
 @router.post("/doctor-session", response_model=LoginResponse)
-def enter_doctor_session(db: Session = Depends(get_db)):
-    """Open the Doctor Consultation Portal directly on click without manual credential entry."""
+def enter_doctor_session(response: Response, db: Session = Depends(get_db)):
+    """Demo-only passwordless Doctor entry. Disabled unless MEDNEX_ALLOW_DEMO_SESSIONS=true."""
+    if not settings.ALLOW_DEMO_SESSIONS:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
     if db.query(UserAccount).count() == 0:
         from backend.app.demo_seed import ensure_base_records
 
@@ -72,6 +102,7 @@ def enter_doctor_session(db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Doctor station is disabled.")
 
     token = create_access_token(username=doctor.username, role="doctor", full_name=doctor.full_name)
+    _set_auth_cookie(response, token)
     return LoginResponse(
         access_token=token,
         username=doctor.username,
@@ -81,7 +112,7 @@ def enter_doctor_session(db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=LoginResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
     if db.query(UserAccount).count() == 0:
         from backend.app.demo_seed import ensure_base_records
 
@@ -97,7 +128,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
                 action="user_login_failed",
                 entity_type="user_account",
                 entity_id=username[:48] or "unknown",
-                details="Rejected login attempt due to invalid credentials or disabled legacy role.",
+                details="Rejected login attempt due to invalid credentials.",
             )
         )
         db.commit()
@@ -109,6 +140,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
 
     token = create_access_token(username=user.username, role=user.role, full_name=user.full_name)
+    _set_auth_cookie(response, token)
     db.add(
         AuditLog(
             actor_username=user.username,
@@ -126,6 +158,27 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         full_name=user.full_name,
         role=user.role,
     )
+
+
+@router.post("/logout")
+def logout(
+    request: Request,
+    response: Response,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_scheme),
+):
+    """Revoke current token JTI server-side and clear the HttpOnly session cookie."""
+    raw_token = extract_raw_token(request, credentials)
+    if raw_token:
+        try:
+            payload = decode_access_token(raw_token)
+            jti = str(payload.get("jti") or "")
+            exp = int(payload.get("exp") or 0)
+            if jti:
+                token_denylist.revoke(jti, exp)
+        except HTTPException:
+            pass
+    response.delete_cookie(key=settings.AUTH_COOKIE_NAME, path="/")
+    return {"status": "signed_out"}
 
 
 @router.get("/me")

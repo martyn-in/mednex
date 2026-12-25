@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import joblib
 import numpy as np
 import pandas as pd
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.config import settings
@@ -362,19 +363,30 @@ def persist_triage_assessment(
     db.add(assessment)
     db.flush()
 
-    queue_entry = QueueEntry(
-        patient_id=patient.id,
-        assessment_id=assessment.id,
-        token_number=next_token_number(db),
-        confirmed_priority=None,
-        preliminary_priority=result["preliminary_triage_level"],
-        recommended_department=result["recommended_department"] or "General Medicine",
-        confirmed_department=None,
-        status="awaiting_review",
-        arrival_time=arrival_time or datetime.now(timezone.utc),
-    )
-    db.add(queue_entry)
-    db.flush()
+    queue_entry: Optional[QueueEntry] = None
+    for attempt in range(5):
+        token_num = next_token_number(db)
+        candidate = QueueEntry(
+            patient_id=patient.id,
+            assessment_id=assessment.id,
+            token_number=token_num,
+            confirmed_priority=None,
+            preliminary_priority=result["preliminary_triage_level"],
+            recommended_department=result["recommended_department"] or "General Medicine",
+            confirmed_department=None,
+            status="awaiting_review",
+            arrival_time=arrival_time or datetime.now(timezone.utc),
+        )
+        try:
+            with db.begin_nested():
+                db.add(candidate)
+                db.flush()
+            queue_entry = candidate
+            break
+        except IntegrityError:
+            if attempt == 4:
+                raise
+    assert queue_entry is not None
 
     # Create explicit EscalationAlert for urgent escalation, abstention, or invalid vitals
     if result["escalation_triggered"]:

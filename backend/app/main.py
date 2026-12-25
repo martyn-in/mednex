@@ -58,19 +58,38 @@ MAX_VISION_BODY_BYTES = 21 * 1024 * 1024  # 21 MB limit for visual check (up to 
 
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_LAST_RATE_PRUNE = 0.0
+_RATE_PRUNE_INTERVAL_SEC = 120.0
 
 
 def _client_ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for", "")
-    if xff:
-        return xff.split(",")[0].strip()
+    """
+    Resolve client IP without blindly trusting the leftmost X-Forwarded-For entry.
+    Uses the right-indexed hop matching TRUSTED_PROXY_COUNT, else request.client.host.
+    """
+    xff = request.headers.get("x-forwarded-for", "").strip()
+    if xff and settings.TRUSTED_PROXY_COUNT > 0:
+        hops = [h.strip() for h in xff.split(",") if h.strip()]
+        if hops:
+            idx = max(0, len(hops) - settings.TRUSTED_PROXY_COUNT)
+            return hops[idx]
     return request.client.host if request.client else "unknown"
 
 
 def _allow_request_rate(bucket_key: str, max_hits: int, window_sec: float = 60.0) -> bool:
+    """
+    Sliding-window rate limiter with periodic stale-bucket eviction.
+    Production multi-instance deployments should front this with Redis/Upstash or edge WAF rules.
+    """
+    global _LAST_RATE_PRUNE
     now = time.monotonic()
     cutoff = now - window_sec
     with _RATE_LOCK:
+        if now - _LAST_RATE_PRUNE >= _RATE_PRUNE_INTERVAL_SEC:
+            stale_keys = [k for k, d in _RATE_BUCKETS.items() if not d or d[-1] < cutoff]
+            for k in stale_keys:
+                _RATE_BUCKETS.pop(k, None)
+            _LAST_RATE_PRUNE = now
         dq = _RATE_BUCKETS[bucket_key]
         while dq and dq[0] < cutoff:
             dq.popleft()
@@ -111,7 +130,13 @@ async def security_headers_middleware(request: Request, call_next):
                     headers={"Retry-After": "60"},
                     content={"detail": "Too many authentication requests. Please retry in a minute."},
                 )
-        elif request.method == "POST" and path in ("/api/voice/transcribe", "/api/vision/assess", "/api/patients", "/api/triage"):
+        elif request.method == "POST" and path in (
+            "/api/voice/transcribe",
+            "/api/vision/assess",
+            "/api/patients",
+            "/api/triage",
+            "/api/simulation",
+        ):
             if not _allow_request_rate(f"write:{ip}:{path}", max_hits=45, window_sec=60.0):
                 return JSONResponse(
                     status_code=429,
@@ -130,15 +155,28 @@ async def security_headers_middleware(request: Request, call_next):
 
     response = await call_next(request)
 
-    if (
-        sync_needed
-        and request.method in ("POST", "PUT", "PATCH", "DELETE")
-        and response.status_code < 400
-        and path not in ("/api/auth/login", "/api/auth/clinician-session", "/api/simulation", "/api/voice/transcribe", "/api/vision/assess")
-    ):
+    is_mutating = request.method in ("POST", "PUT", "PATCH", "DELETE")
+    skip_push_paths = (
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/clinician-session",
+        "/api/auth/doctor-session",
+        "/api/simulation",
+        "/api/voice/transcribe",
+        "/api/vision/assess",
+    )
+    if sync_needed and is_mutating and response.status_code < 400 and path not in skip_push_paths:
         db = SessionLocal()
         try:
-            push_db_to_cloud(db, source=path)
+            pushed = push_db_to_cloud(db, source=path)
+            if not pushed:
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "error": "persistence_unavailable",
+                        "detail": "Changes could not be durably persisted to cloud storage. Please retry.",
+                    },
+                )
         finally:
             db.close()
 

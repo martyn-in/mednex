@@ -1,16 +1,18 @@
-"""Authentication, scrypt password hashing, HMAC-signed bearer tokens, and RBAC dependencies."""
+"""Authentication, scrypt password hashing, HMAC-signed bearer/cookie tokens, revocation, and RBAC."""
 
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
 import secrets
+import threading
+import uuid
 from typing import Callable, Iterable, Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -20,6 +22,38 @@ from backend.app.models import UserAccount
 
 
 security_scheme = HTTPBearer(auto_error=False)
+
+
+class TokenDenylist:
+    """Thread-safe in-memory JTI revocation denylist with an interface ready for Redis."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._revoked: dict[str, int] = {}  # jti -> exp timestamp
+
+    def _prune_locked(self, now_ts: int) -> None:
+        expired = [jti for jti, exp in self._revoked.items() if exp <= now_ts]
+        for jti in expired:
+            self._revoked.pop(jti, None)
+
+    def revoke(self, jti: str, exp: int) -> None:
+        if not jti:
+            return
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        with self._lock:
+            self._prune_locked(now_ts)
+            self._revoked[jti] = exp
+
+    def is_revoked(self, jti: str) -> bool:
+        if not jti:
+            return False
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        with self._lock:
+            self._prune_locked(now_ts)
+            return jti in self._revoked
+
+
+token_denylist = TokenDenylist()
 
 
 def hash_password(password: str) -> str:
@@ -43,11 +77,20 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def create_access_token(username: str, role: str, full_name: str) -> str:
-    """Create a signed HMAC-SHA256 stateless token with issued-at, type, and explicit expiration."""
+def create_access_token(username: str, role: str, full_name: str, ttl_minutes: Optional[int] = None) -> str:
+    """Create a signed HMAC-SHA256 stateless token with jti, iat, typ, and explicit expiration."""
     now_ts = int(datetime.now(timezone.utc).timestamp())
-    exp = now_ts + settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
-    payload = {"sub": username, "role": role, "name": full_name, "typ": "access", "iat": now_ts, "exp": exp}
+    minutes = ttl_minutes if ttl_minutes is not None else settings.ACCESS_TOKEN_EXPIRE_MINUTES
+    exp = now_ts + int(minutes) * 60
+    payload = {
+        "sub": username,
+        "role": role,
+        "name": full_name,
+        "typ": "access",
+        "jti": uuid.uuid4().hex,
+        "iat": now_ts,
+        "exp": exp,
+    }
     payload_bytes = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     sig = hmac.new(settings.SECRET_KEY.encode("utf-8"), payload_bytes, hashlib.sha256).digest()
     sig_bytes = base64.urlsafe_b64encode(sig)
@@ -55,7 +98,7 @@ def create_access_token(username: str, role: str, full_name: str) -> str:
 
 
 def decode_access_token(token: str) -> dict:
-    """Verify signature, token type, and expiry of bearer token."""
+    """Verify signature, strict token type, revocation status, and expiry."""
     try:
         payload_part, sig_part = token.split(".", 1)
         expected_sig = hmac.new(
@@ -67,66 +110,71 @@ def decode_access_token(token: str) -> dict:
         if not hmac.compare_digest(expected_sig, provided_sig):
             raise ValueError("Invalid token signature")
         payload = json.loads(base64.urlsafe_b64decode(payload_part.encode("utf-8")).decode("utf-8"))
-        if payload.get("typ") not in (None, "access"):
+        if payload.get("typ") != "access":
             raise ValueError("Invalid token type")
-        if int(payload.get("exp", 0)) < int(datetime.now(timezone.utc).timestamp()):
+        exp = int(payload.get("exp", 0))
+        if exp < int(datetime.now(timezone.utc).timestamp()):
             raise ValueError("Token expired")
+        jti = str(payload.get("jti") or "")
+        if jti and token_denylist.is_revoked(jti):
+            raise ValueError("Token revoked")
         return payload
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid or expired authentication token: {exc}",
+            detail="Invalid or expired authentication token.",
         ) from exc
+
+
+def extract_raw_token(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials],
+) -> Optional[str]:
+    """Read token from Authorization Bearer header first, then HttpOnly session cookie."""
+    if credentials and credentials.credentials:
+        return credentials.credentials
+    cookie_token = request.cookies.get(settings.AUTH_COOKIE_NAME)
+    if cookie_token:
+        return cookie_token
+    return None
 
 
 def _resolve_user(payload: dict, db: Session) -> UserAccount:
     username = payload.get("sub")
-    role = payload.get("role")
+    if not username:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired authentication token.")
     user = db.query(UserAccount).filter(UserAccount.username == username).first()
-    if not user and username in ("doctor", "nurse") and role == username:
-        # Recover station accounts seamlessly on ephemeral serverless instances after valid HMAC-signed JWT check
-        full_name = (
-            "OPD Doctor Consultation Desk"
-            if username == "doctor"
-            else "Clinician Triage Station"
-        )
-        user = UserAccount(
-            username=username,
-            full_name=str(payload.get("name") or full_name),
-            role=role,
-            password_hash=hash_password(secrets.token_urlsafe(32)),
-            is_active=True,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User account inactive or missing.")
     return user
 
 
 def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: Session = Depends(get_db),
 ) -> UserAccount:
-    """Require valid signed token and active UserAccount."""
-    if credentials is None or not credentials.credentials:
+    """Require valid signed token (Bearer header or HttpOnly cookie) and active UserAccount."""
+    raw_token = extract_raw_token(request, credentials)
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required. Sign in via /api/auth/login.",
         )
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(raw_token)
     return _resolve_user(payload, db)
 
 
 def get_optional_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: Session = Depends(get_db),
 ) -> Optional[UserAccount]:
-    """Return authenticated user if token supplied; raise 401 only if malformed token is supplied."""
-    if credentials is None or not credentials.credentials:
+    """Return authenticated user if token supplied; raise 401 only if invalid token is supplied."""
+    raw_token = extract_raw_token(request, credentials)
+    if not raw_token:
         return None
-    payload = decode_access_token(credentials.credentials)
+    payload = decode_access_token(raw_token)
     return _resolve_user(payload, db)
 
 

@@ -34,6 +34,7 @@ router = APIRouter(prefix="/api/vision", tags=["Visual Check"])
 MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB per image
 MIN_IMAGE_BYTES = 16
+UPLOAD_CHUNK_BYTES = 64 * 1024  # 64 KB bounded stream chunks
 
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 ALLOWED_IMAGE_MIMES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
@@ -153,6 +154,20 @@ def _parse_model_json(raw_text: str) -> _RawVisionPayload:
         raise HTTPException(status_code=503, detail="Visual check model returned an unexpected schema.") from exc
 
 
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    """Read an upload stream in 64 KB chunks and abort immediately with HTTP 413 on overflow."""
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            buf.clear()
+            raise HTTPException(status_code=413, detail="Each image must be 5 MB or smaller.")
+    return bytes(buf)
+
+
 @router.post("/assess")
 async def assess_visual_check(
     images: List[UploadFile] = File(...),
@@ -178,7 +193,7 @@ async def assess_visual_check(
 
     verified_frames: List[tuple[str, str]] = []
     for upload in images:
-        raw_bytes = await upload.read()
+        raw_bytes = await _read_upload_bounded(upload, MAX_IMAGE_BYTES)
         try:
             verified_mime = _validate_image_upload(
                 upload.filename or "frame.jpg",
@@ -199,6 +214,52 @@ async def assess_visual_check(
     raw_content = ""
     used_provider = "gemini" if settings.GEMINI_API_KEY else "groq"
 
+    async def _call_groq(client: httpx.AsyncClient) -> str:
+        user_content: List[dict] = [
+            {
+                "type": "text",
+                "text": (
+                    f"Review these {len(verified_frames)} anonymized intake image(s) for visible urgency signs only. "
+                    "Return strict JSON."
+                ),
+            }
+        ]
+        for mime, b64 in verified_frames:
+            user_content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{mime};base64,{b64}"},
+            })
+        try:
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": settings.GROQ_VISION_MODEL,
+                    "messages": [
+                        {"role": "system", "content": _SYSTEM_PROMPT},
+                        {"role": "user", "content": user_content},
+                    ],
+                    "temperature": 0.0,
+                    "max_completion_tokens": 350,
+                    "response_format": {"type": "json_object"},
+                },
+            )
+        finally:
+            user_content.clear()
+        if resp.status_code != 200:
+            raise HTTPException(
+                status_code=503,
+                detail="Visual check service unavailable. Continue intake normally.",
+            )
+        return (
+            (resp.json().get("choices") or [{}])[0]
+            .get("message", {})
+            .get("content", "")
+        )
+
     async with _groq_client() as client:
         try:
             if settings.GEMINI_API_KEY:
@@ -213,74 +274,46 @@ async def assess_visual_check(
                 for mime, b64 in verified_frames:
                     parts.append({"inlineData": {"mimeType": mime, "data": b64}})
 
-                resp = await client.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_VISION_MODEL}:generateContent",
-                    headers={
-                        "x-goog-api-key": settings.GEMINI_API_KEY,
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
-                        "contents": [{"parts": parts}],
-                        "generationConfig": {
-                            "temperature": 0.0,
-                            "maxOutputTokens": 450,
-                            "responseMimeType": "application/json",
+                gemini_failed = False
+                try:
+                    resp = await client.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_VISION_MODEL}:generateContent",
+                        headers={
+                            "x-goog-api-key": settings.GEMINI_API_KEY,
+                            "Content-Type": "application/json",
                         },
-                    },
-                )
-                parts.clear()
-                if resp.status_code != 200:
-                    raise HTTPException(
-                        status_code=503,
-                        detail=f"Visual check service unavailable ({resp.status_code}). Continue intake normally.",
+                        json={
+                            "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+                            "contents": [{"parts": parts}],
+                            "generationConfig": {
+                                "temperature": 0.0,
+                                "maxOutputTokens": 450,
+                                "responseMimeType": "application/json",
+                            },
+                        },
                     )
-                candidates = resp.json().get("candidates") or []
-                content_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-                raw_content = "".join(str(p.get("text") or "") for p in content_parts)
+                    if resp.status_code != 200:
+                        gemini_failed = True
+                    else:
+                        candidates = resp.json().get("candidates") or []
+                        content_parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+                        raw_content = "".join(str(p.get("text") or "") for p in content_parts)
+                except (httpx.HTTPError, TimeoutError):
+                    gemini_failed = True
+                finally:
+                    parts.clear()
+
+                if gemini_failed:
+                    if settings.GROQ_API_KEY:
+                        used_provider = "groq"
+                        raw_content = await _call_groq(client)
+                    else:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="Visual check service unavailable. Continue intake normally.",
+                        )
             else:
-                user_content: List[dict] = [
-                    {
-                        "type": "text",
-                        "text": (
-                            f"Review these {len(verified_frames)} anonymized intake image(s) for visible urgency signs only. "
-                            "Return strict JSON."
-                        ),
-                    }
-                ]
-                for mime, b64 in verified_frames:
-                    user_content.append({
-                        "type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{b64}"},
-                    })
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": settings.GROQ_VISION_MODEL,
-                        "messages": [
-                            {"role": "system", "content": _SYSTEM_PROMPT},
-                            {"role": "user", "content": user_content},
-                        ],
-                        "temperature": 0.0,
-                        "max_completion_tokens": 350,
-                        "response_format": {"type": "json_object"},
-                    },
-                )
-                user_content.clear()
-                if resp.status_code != 200:
-                    raise HTTPException(
-                        status_code=503,
-                        detail=f"Visual check service unavailable ({resp.status_code}). Continue intake normally.",
-                    )
-                raw_content = (
-                    (resp.json().get("choices") or [{}])[0]
-                    .get("message", {})
-                    .get("content", "")
-                )
+                raw_content = await _call_groq(client)
         except httpx.HTTPError as exc:
             raise HTTPException(
                 status_code=503,

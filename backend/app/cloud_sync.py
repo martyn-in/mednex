@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
 import threading
 from typing import Any, Dict, List, Optional
 import httpx
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 from backend.app.config import settings
 from backend.app.models import (
@@ -476,7 +479,7 @@ def hydrate_db_from_cloud(db: Session) -> None:
                             _HYDRATED_THIS_PROCESS = True
                             return
             except Exception:
-                pass
+                logger.exception("Failed to hydrate state from Convex cloud sync")
 
         # 2. Fallback / Immediate Active Persistence: Vercel Private Blob (`mednex-db`)
         if settings.BLOB_READ_WRITE_TOKEN:
@@ -511,35 +514,53 @@ def hydrate_db_from_cloud(db: Session) -> None:
                             # Cloud Blob store is empty -> bootstrap from current container SQLite
                             _HYDRATED_THIS_PROCESS = True
             except Exception:
-                pass
+                logger.exception("Failed to hydrate state from Vercel Private Blob")
 
 
-def push_db_to_cloud(db: Session, source: str = "mednex-api") -> None:
-    """Persist committed database state atomically to Convex (and/or Vercel Private Blob)."""
+def push_db_to_cloud(db: Session, source: str = "mednex-api") -> bool:
+    """Persist committed database state atomically to Convex (and/or Vercel Private Blob). Returns True on success."""
     global _LAST_CLOUD_TAG
     if not is_cloud_sync_enabled():
-        return
+        return True
 
     with _SYNC_LOCK:
         snap = serialize_db_snapshot(db)
         body_bytes = json.dumps(snap, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        any_target = False
+        any_success = False
 
         if settings.CONVEX_SITE_URL and settings.CONVEX_SYNC_SECRET:
+            any_target = True
+            expected_rev: Optional[int] = None
+            if _LAST_CLOUD_TAG and _LAST_CLOUD_TAG.startswith("convex:"):
+                try:
+                    expected_rev = int(_LAST_CLOUD_TAG.split(":", 1)[1])
+                except ValueError:
+                    expected_rev = None
+            payload: Dict[str, Any] = {"snapshot": snap, "source": source}
+            if expected_rev is not None:
+                payload["expected_revision"] = expected_rev
             try:
                 with httpx.Client(timeout=10.0) as client:
                     resp = client.post(
                         f"{settings.CONVEX_SITE_URL}/mednex/sync",
                         headers=_convex_headers(),
-                        json={"snapshot": snap, "source": source},
+                        json=payload,
                     )
                     if resp.status_code == 200:
                         rev = resp.json().get("revision")
                         if rev is not None:
                             _LAST_CLOUD_TAG = f"convex:{rev}"
+                        any_success = True
+                    elif resp.status_code == 409:
+                        logger.warning("Convex optimistic concurrency conflict on %s: %s", source, resp.text)
+                    else:
+                        logger.error("Convex sync push failed (%s) on %s", resp.status_code, source)
             except Exception:
-                pass
+                logger.exception("Failed to push state snapshot to Convex cloud sync")
 
         if settings.BLOB_READ_WRITE_TOKEN:
+            any_target = True
             try:
                 with httpx.Client(timeout=12.0) as client:
                     resp = client.put(
@@ -559,5 +580,10 @@ def push_db_to_cloud(db: Session, source: str = "mednex-api") -> None:
                         etag = resp.json().get("etag")
                         if etag and not (settings.CONVEX_SITE_URL and settings.CONVEX_SYNC_SECRET):
                             _LAST_CLOUD_TAG = f"blob:{etag}"
+                        any_success = True
+                    else:
+                        logger.error("Vercel Blob sync push failed (%s) on %s", resp.status_code, source)
             except Exception:
-                pass
+                logger.exception("Failed to push state snapshot to Vercel Private Blob")
+
+        return (not any_target) or any_success
